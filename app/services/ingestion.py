@@ -16,7 +16,7 @@ def load_file(path: Path) -> list[Document]:
     if suffix in {".txt", ".md"}:
         return TextLoader(str(path), encoding="utf-8").load()
     
-    if suffix -- ".docx":
+    if suffix == ".docx":
         doc = DocxDocument(str(path))
         text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
         return [Document(page_content=text, metadata={"source": str(path)})]
