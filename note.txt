@@ -31,4 +31,14 @@ AI : LLMs + prompting + RAG + agents + tool callings + evaluation
 Data : SQL + vector databases + ETL + document pipelines
 Integration : Rest APIs + webhooks + OAuth/SSO + 3rd party systems
 Cloud/ DevOps : Docker + CI/CD + cloud deployment + observability
-Engoineeing : Git + testing + security + debugging + system designs
+Engineering : Git + testing + security + debugging + system designs
+
+# Important Non-Tech skills for FDE
+
+1. Communication
+2. Problem framing
+3. Ownership
+4. Speed
+5. Adaptibility
+6. Trust : customer data + deadlines + expectations
+
