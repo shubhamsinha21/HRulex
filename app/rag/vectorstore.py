@@ -86,3 +86,12 @@ def get_vectorstore():
         )
 
     return _vectorstore
+
+def get_retriever():
+    return get_vectorstore().as_retriever(
+        search_kwargs={"k": settings.top_k}
+    )
+
+
+def add_documents(chunks):
+    return get_vectorstore().add_documents(chunks)
