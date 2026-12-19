@@ -42,3 +42,7 @@ Engineering : Git + testing + security + debugging + system designs
 5. Adaptibility
 6. Trust : customer data + deadlines + expectations
 
+
+FDE = the person who can understand a real problem, choose the right tools, and deliver a solution that works in production.
+
+(understand -> Build -> Integrate -> Deploy -> Improve)
