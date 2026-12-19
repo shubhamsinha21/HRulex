@@ -32,3 +32,22 @@ def llm():
     return _llm
 
 
+
+def web_search_tool():
+    """Initialize and cache the Tavily web search tool."""
+    global _web_search
+
+    if _web_search is None:
+        if not settings.tavily_api_key:
+            raise RuntimeError("TAVILY_API_KEY is missing")
+
+        _web_search = TavilySearch(
+            tavily_api_key=settings.tavily_api_key,
+            max_results=5,
+            topic="general",
+            include_answer=True,
+            include_raw_content=False,
+        )
+
+    return _web_search
+
