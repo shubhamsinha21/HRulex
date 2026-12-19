@@ -57,8 +57,9 @@ def add_trace(state: AgentState, message: str):
     return [*state.get("trace", []), message]
 
 
+
 def route_question(state: AgentState):
-    """Route incoming questions to the private HR knowledge base or direct response."""
+    """Route HR questions privately and public questions to web search."""
     router = llm().with_structured_output(
         RouteDecision,
         method="json_mode",
@@ -67,14 +68,26 @@ def route_question(state: AgentState):
     decision = router.invoke(f"""
 You route messages for an enterprise HR policy and employee support assistant.
 
-Use kb for questions about company HR policies, leave, holidays, benefits, payroll,
-remote work, attendance, onboarding, performance, expenses, travel, conduct, or employee support.
+Use kb for ALL questions involving:
+- Company HR policies, leave, holidays, benefits and payroll.
+- Attendance, remote work, onboarding and performance.
+- Expenses, travel, workplace conduct and employee support.
+- Personal employment situations or company-specific information.
+- Any ambiguous question that could involve confidential HR information.
 
-Use direct only for greetings, thanks, or casual chat that needs no company knowledge.
+Use web ONLY for clearly public, non-HR information requests
+that do not involve the user's employer, employment or personal information.
+
+Use direct only for greetings, thanks and casual conversation.
+
+PRIVACY RULE:
+Never classify an HR, employment or employee-specific question as web.
+When uncertain, choose kb.
 
 Question: {state['question']}
 
-Return valid JSON like {{"route":"kb"}}.
+Return valid JSON:
+{{"route":"kb"}}, {{"route":"direct"}} or {{"route":"web"}}.
 """)
 
     return {
@@ -84,6 +97,19 @@ Return valid JSON like {{"route":"kb"}}.
             f"Router → {decision.route.upper()}",
         ),
     }
+
+
+def route_after_router(
+    state: AgentState,
+) -> Literal["retrieve_kb", "direct_answer", "search_web"]:
+    """Select the private KB, direct response or public web route."""
+    if state["source_used"] == "web":
+        return "search_web"
+
+    if state["source_used"] == "direct":
+        return "direct_answer"
+
+    return "retrieve_kb"
 
 
 
@@ -143,12 +169,15 @@ JSON: {{"grade":"good"}} or {{"grade":"weak"}}.
     }
 
 
-def after_kb(state: AgentState) -> Literal["generate_from_kb", "search_web"]:
-    """Choose the next step based on private knowledge evidence quality."""
+
+def after_kb(
+    state: AgentState,
+) -> Literal["generate_from_kb", "insufficient"]:
+    """Keep HR questions private when internal evidence is insufficient."""
     return (
         "generate_from_kb"
         if state["kb_grade"] == "good"
-        else "search_web"
+        else "insufficient"
     )
 
 
@@ -237,12 +266,15 @@ def after_web(state: AgentState) -> Literal[
     return "insufficient"
 
 
-def rewrite_query(state: AgentState):
-    """Rewrite the question to improve HR knowledge and web retrieval."""
-    rewritten = llm().invoke(f"""
-Rewrite this HR/employee-support question for better private knowledge retrieval and public web search.
 
-Preserve intent, add useful HR/policy keywords, do not answer, return only the query.
+def rewrite_query(state: AgentState):
+    """Rewrite a public query without introducing private HR information."""
+    rewritten = llm().invoke(f"""
+Rewrite this public information search query for better web retrieval.
+
+Preserve its original public-information intent.
+Do not introduce company, employee, employment or personal information.
+Do not answer. Return only the rewritten query.
 
 Question: {state['question']}
 """).content.strip()
@@ -252,9 +284,10 @@ Question: {state['question']}
         "retry_count": state["retry_count"] + 1,
         "trace": add_trace(
             state,
-            f"Query rewrite → {rewritten}",
+            f"Public query rewrite → {rewritten}",
         ),
     }
+
 
 
 def generate_from_kb(state: AgentState):
@@ -390,19 +423,20 @@ def build_graph():
         {
             "retrieve_kb": "retrieve_kb",
             "direct_answer": "direct_answer",
+            "search_web": "search_web"
         },
     )
 
     graph.add_edge("retrieve_kb", "grade_kb")
 
     graph.add_conditional_edges(
-        "grade_kb",
-        after_kb,
-        {
-            "generate_from_kb": "generate_from_kb",
-            "search_web": "search_web",
-        },
-    )
+    "grade_kb",
+    after_kb,
+    {
+        "generate_from_kb": "generate_from_kb",
+        "insufficient": "insufficient",
+    },
+)
 
     graph.add_edge("search_web", "grade_web")
 
@@ -416,7 +450,7 @@ def build_graph():
         },
     )
 
-    graph.add_edge("rewrite_query", "retrieve_kb")
+    graph.add_edge("rewrite_query", "search_web")
 
     graph.add_edge("generate_from_kb", END)
     graph.add_edge("generate_from_web", END)
