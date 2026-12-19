@@ -1,4 +1,4 @@
-from typing import list, Literal
+from typing import List, Literal
 from typing_extensions import TypedDict
 from pydantic import BaseModel, Field
 from langchain_core.documents import Document
@@ -8,7 +8,6 @@ class RouteDecision(BaseModel):
 
 class EvidenceGrade(BaseModel):
     grade: Literal["good", "weak"] = Field(description="Whether evidence is sufficient to answer")
-
 
 
 
