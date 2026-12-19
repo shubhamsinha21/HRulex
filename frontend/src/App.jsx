@@ -1,23 +1,30 @@
 
 import { useEffect, useState } from 'react'
-import { X } from 'lucide-react'
+import { X, LoaderCircle } from 'lucide-react'
 
 import Sidebar from './components/Sidebar'
 import ChatWindow from './components/ChatWindow'
 import AgentTrace from './components/AgentTrace'
 import UploadModal from './components/UploadModal'
+import Login from './components/Login'
 
 import {
+  login,
+  logout,
+  getCurrentUser,
   sendChatMessage,
   getChatSessions,
   getChatSession,
   uploadHRDocument,
 } from './services/api'
 
-/** Connects HRULEX UI with authenticated chat and document APIs.
- * Manages conversations, agent traces, mobile navigation, and uploads.
+/** Manages HRULEX authentication and application state.
+ * Connects user sessions, chat history, agent traces, and document uploads.
  */
 function App() {
+  const [currentUser, setCurrentUser] = useState(null)
+  const [isAuthChecking, setIsAuthChecking] = useState(true)
+
   const [messages, setMessages] = useState([])
   const [sessions, setSessions] = useState([])
   const [activeSessionId, setActiveSessionId] = useState(null)
@@ -32,7 +39,56 @@ function App() {
 
   const [activeMobilePanel, setActiveMobilePanel] = useState(null)
 
-  // Load the user's saved conversations.
+  const isHRAdmin = currentUser?.role === 'hr_admin'
+
+  // Restore the existing authenticated session.
+  useEffect(() => {
+    const restoreSession = async () => {
+      try {
+        const user = await getCurrentUser()
+        setCurrentUser(user)
+
+        const data = await getChatSessions()
+        setSessions(Array.isArray(data) ? data : data.sessions || [])
+      } catch {
+        setCurrentUser(null)
+        setSessions([])
+      } finally {
+        setIsAuthChecking(false)
+      }
+    }
+
+    restoreSession()
+  }, [])
+
+  // Authenticate the user and load their conversations.
+  const handleLogin = async (email, password) => {
+    await login(email, password)
+
+    const user = await getCurrentUser()
+    setCurrentUser(user)
+
+    const data = await getChatSessions()
+    setSessions(Array.isArray(data) ? data : data.sessions || [])
+  }
+
+  // Revoke the session and return to the login screen.
+  const handleLogout = async () => {
+    if (isLoading || isUploading) return
+
+    await logout()
+
+    setCurrentUser(null)
+    setMessages([])
+    setSessions([])
+    setActiveSessionId(null)
+    setTrace([])
+    setSourceUsed('—')
+    setIsUploadOpen(false)
+    setActiveMobilePanel(null)
+  }
+
+  // Refresh the authenticated user's conversation list.
   const refreshSessions = async () => {
     try {
       const data = await getChatSessions()
@@ -41,10 +97,6 @@ function App() {
       console.error('Unable to load chat history:', error.message)
     }
   }
-
-  useEffect(() => {
-    refreshSessions()
-  }, [])
 
   // Start a fresh conversation.
   const handleNewChat = () => {
@@ -140,7 +192,7 @@ function App() {
 
   // Upload and index an HR knowledge document.
   const handleUpload = async (file, options = {}) => {
-    if (isUploading) return
+    if (!isHRAdmin || isUploading) return
 
     setIsUploading(true)
     setUploadStatus('Indexing document...')
@@ -159,6 +211,8 @@ function App() {
   }
 
   const handleOpenUpload = () => {
+    if (!isHRAdmin) return
+
     setUploadStatus('')
     setIsUploadOpen(true)
     setActiveMobilePanel(null)
@@ -173,12 +227,35 @@ function App() {
     setActiveMobilePanel(null)
   }
 
+  // Keep the sidebar connected to the current user's permissions.
   const sidebarProps = {
-    onOpenUpload: handleOpenUpload,
+    onOpenUpload: isHRAdmin ? handleOpenUpload : undefined,
+    canUpload: isHRAdmin,
+    currentUser,
+    onLogout: handleLogout,
     sessions,
     activeSessionId,
     onNewChat: handleNewChat,
     onSelectSession: handleSelectSession,
+  }
+
+  // Show a loading screen while checking the existing session.
+  if (isAuthChecking) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#071510]">
+        <div className="flex flex-col items-center gap-3 text-emerald-300">
+          <LoaderCircle className="w-8 h-8 animate-spin" />
+          <p className="text-sm text-slate-400">
+            Restoring your session...
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  // Unauthenticated users must sign in first.
+  if (!currentUser) {
+    return <Login onLogin={handleLogin} />
   }
 
   return (
@@ -252,14 +329,16 @@ function App() {
         </div>
       )}
 
-      {/* Document upload modal */}
-      <UploadModal
-        isOpen={isUploadOpen}
-        onClose={handleCloseUpload}
-        onUpload={handleUpload}
-        isUploading={isUploading}
-        uploadStatus={uploadStatus}
-      />
+      {/* HR Admin document upload */}
+      {isHRAdmin && (
+        <UploadModal
+          isOpen={isUploadOpen}
+          onClose={handleCloseUpload}
+          onUpload={handleUpload}
+          isUploading={isUploading}
+          uploadStatus={uploadStatus}
+        />
+      )}
 
     </div>
   )
