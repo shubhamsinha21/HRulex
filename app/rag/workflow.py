@@ -14,3 +14,21 @@ settings = get_settings()
 _llm = None
 _web_search = None
 
+
+def llm():
+    """Initialize and cache the Groq chat model."""
+    global _llm
+
+    if _llm is None:
+        if not settings.groq_api_key:
+            raise RuntimeError("GROQ_API_KEY is missing")
+
+        _llm = ChatGroq(
+            model=settings.groq_model,
+            temperature=0,
+            api_key=settings.groq_api_key,
+        )
+
+    return _llm
+
+
