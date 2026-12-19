@@ -34,6 +34,12 @@ class Settings(BaseSettings):
 
     # Temporary: retained until authentication migration
     admin_api_key: str = "change-in-prod"
+    
+    # Authentication
+    session_cookie_name: str = "hrulex_session"
+    session_max_age: int = 60 * 60 * 24 * 7  # 7 days
+    session_cookie_secure: bool = False
+    session_cookie_samesite: str = "lax"
 
     # Existing local paths
     audit_db_path: str = str(BASE_DIR / "data" / "audit.db")
