@@ -10,7 +10,7 @@ SUPPORTED = {".pdf", ".txt", ".md", ".docx"}
 def load_file(path: Path) -> list[Document]:
     suffix = path.suffix.lower()
     
-    if suffix == "pdf":
+    if suffix == ".pdf":
         return PyPDFLoader(str(path)).load()
     
     if suffix in {".txt", ".md"}:

@@ -40,7 +40,7 @@ function ChatWindow({
           <button
             type="button"
             onClick={onOpenSidebar}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-400/15 bg-emerald-400/[0.06] text-emerald-300 transition hover:bg-emerald-400/15 min-[761px]:hidden"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-400/15 bg-emerald-400/6 text-emerald-300 transition hover:bg-emerald-400/15 min-[761px]:hidden"
             aria-label="Open navigation menu"
           >
             <Menu size={19} />
