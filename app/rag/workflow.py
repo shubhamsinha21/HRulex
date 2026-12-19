@@ -326,3 +326,35 @@ Web evidence:
             "Answer generation → WEB SEARCH",
         ),
     }
+
+
+def direct_answer(state: AgentState):
+    """Respond directly to casual messages without knowledge retrieval."""
+    answer = llm().invoke(
+        f"Respond briefly and naturally to: {state['question']}"
+    ).content
+
+    return {
+        "answer": answer,
+        "source_used": "direct",
+        "trace": add_trace(
+            state,
+            "Direct response → no retrieval",
+        ),
+    }
+
+
+def insufficient(state: AgentState):
+    """Return a safe fallback when reliable evidence is unavailable."""
+    return {
+        "answer": (
+            "I couldn't find enough reliable evidence in the company HR "
+            "knowledge base or external search to answer confidently. "
+            "Please contact the HR team or provide more details."
+        ),
+        "source_used": "insufficient_evidence",
+        "trace": add_trace(
+            state,
+            "Stopped → insufficient reliable evidence",
+        ),
+    }
