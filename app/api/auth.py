@@ -2,7 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Cookie, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -284,12 +284,23 @@ def logout(
     db: DbSession,
     session_token: Annotated[
         str | None,
-        Depends(
-            lambda: None
-        ),
+        Cookie(alias=settings.session_cookie_name),
     ] = None,
 ):
-    """Revoke the current session and clear the browser cookie."""
+    """Revoke the active session and clear its browser cookie."""
+
+    if session_token:
+        user_session = db.scalar(
+            select(UserSession).where(
+                UserSession.token_hash == hash_token(session_token),
+                UserSession.revoked_at.is_(None),
+            )
+        )
+
+        if user_session:
+            user_session.revoked_at = datetime.now(timezone.utc)
+            db.commit()
+
     response.delete_cookie(
         key=settings.session_cookie_name,
         path="/",
@@ -314,63 +325,6 @@ def get_me(
     response_model=InvitationResponse,
     status_code=201,
 )
-def create_invitation(
-    payload: InvitationCreate,
-    db: DbSession,
-    admin: Annotated[User, Depends(require_hr_admin)],
-):
-    """Create a time-limited employee invitation."""
-
-    email = str(payload.email).strip().lower()
-
-    if db.scalar(select(User.id).where(User.email == email)):
-        raise HTTPException(
-            status_code=409,
-            detail="This email already has an account.",
-        )
-
-    existing = db.scalar(
-        select(Invitation).where(
-            Invitation.email == email,
-            Invitation.accepted_at.is_(None),
-            Invitation.expires_at > datetime.now(timezone.utc),
-        )
-    )
-
-    if existing:
-        raise HTTPException(
-            status_code=409,
-            detail="An active invitation already exists for this email.",
-        )
-
-    raw_token = generate_token()
-    expires_at = datetime.now(timezone.utc) + timedelta(days=3)
-
-    invitation = Invitation(
-        email=email,
-        role="employee",
-        department=payload.department.strip() if payload.department else None,
-        token_hash=hash_token(raw_token),
-        invited_by=admin.id,
-        expires_at=expires_at,
-    )
-
-    db.add(invitation)
-    db.commit()
-
-    return InvitationResponse(
-        email=email,
-        invitation_token=raw_token,
-        expires_at=expires_at,
-    )
-
-
-@router.get("/me", response_model=UserResponse)
-def get_me(
-    current_user: Annotated[User, Depends(get_current_user)],
-):
-    """Return the currently authenticated user."""
-    return current_user
 
 
 @router.post(
