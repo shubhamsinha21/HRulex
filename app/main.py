@@ -4,6 +4,7 @@ from app.api.routes import router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.services.audit import init_db
+from fastapi.middleware.cors import CORSMiddleware
 
 configure_logging()
 settings = get_settings()
