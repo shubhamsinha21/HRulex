@@ -1,22 +1,29 @@
 
 from pathlib import Path
 from typing import Annotated
+from datetime import datetime, timezone
 import uuid
 
-from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends
+from fastapi import (
+    APIRouter,
+    UploadFile,
+    File,
+    Form,
+    HTTPException,
+    Depends,
+)
 from pydantic import BaseModel, Field
-
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-
 from app.core.config import get_settings
 from app.api.dependencies import get_current_user, require_hr_admin
-from app.models import User
+from app.models import User, ChatSession, ChatMessage
 from app.rag.workflow import ask
-from app.rag.vectorstore import add_documents
-from app.services.ingestion import load_file, chunk_documents, SUPPORTED, ingest_document
+from app.services.ingestion import SUPPORTED, ingest_document
 from app.services.audit import write_audit
+
 
 router = APIRouter(prefix="/api")
 
@@ -28,8 +35,8 @@ HRAdmin = Annotated[User, Depends(require_hr_admin)]
 
 class ChatRequest(BaseModel):
     question: str = Field(min_length=2, max_length=3000)
+    session_id: int | None = Field(default=None, gt=0)
 
-"""Upload HR documents and index them with role-based access metadata."""
 
 @router.get("/health")
 def health():
@@ -38,14 +45,64 @@ def health():
 
 
 @router.post("/chat")
-def chat(payload: ChatRequest, current_user: CurrentUser):
-    """Process authenticated employee questions through the existing RAG workflow."""
+def chat(
+    payload: ChatRequest,
+    current_user: CurrentUser,
+    db: Session = Depends(get_db),
+):
+    """Process a question and persist the conversation in PostgreSQL."""
     try:
+        if payload.session_id is not None:
+            chat_session = db.scalar(
+                select(ChatSession).where(
+                    ChatSession.id == payload.session_id,
+                    ChatSession.user_id == current_user.id,
+                )
+            )
+
+            if chat_session is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Chat session not found.",
+                )
+        else:
+            chat_session = ChatSession(
+                user_id=current_user.id,
+                title=payload.question[:100],
+            )
+            db.add(chat_session)
+            db.commit()
+            db.refresh(chat_session)
+
+        user_message = ChatMessage(
+            session_id=chat_session.id,
+            role="user",
+            content=payload.question,
+        )
+        db.add(user_message)
+        db.commit()
+        db.refresh(user_message)
+
         result = ask(
             payload.question,
             user_role=current_user.role,
             user_department=current_user.department,
         )
+
+        assistant_message = ChatMessage(
+            session_id=chat_session.id,
+            role="assistant",
+            content=result["answer"],
+            source_used=result.get("source_used"),
+            citations=result.get("citations", []),
+            trace=result.get("trace", []),
+        )
+
+        chat_session.updated_at = datetime.now(timezone.utc)
+
+        db.add(assistant_message)
+        db.commit()
+        db.refresh(assistant_message)
 
         write_audit(
             payload.question,
@@ -54,29 +111,108 @@ def chat(payload: ChatRequest, current_user: CurrentUser):
         )
 
         return {
+            "session_id": chat_session.id,
+            "message_id": assistant_message.id,
             "answer": result["answer"],
-            "source_used": result["source_used"],
+            "source_used": result.get("source_used"),
             "trace": result.get("trace", []),
             "citations": result.get("citations", []),
-            "rewritten_query": result.get("current_query", payload.question),
+            "rewritten_query": result.get(
+                "current_query",
+                payload.question,
+            ),
         }
 
+    except HTTPException:
+        raise
+
     except Exception as exc:
+        db.rollback()
         raise HTTPException(
             status_code=500,
             detail="Unable to process your question.",
         ) from exc
 
 
+@router.get("/chat/sessions")
+def list_chat_sessions(
+    current_user: CurrentUser,
+    db: Session = Depends(get_db),
+):
+    """List conversations belonging to the authenticated user."""
+    sessions = db.scalars(
+        select(ChatSession)
+        .where(ChatSession.user_id == current_user.id)
+        .order_by(ChatSession.updated_at.desc())
+    ).all()
+
+    return [
+        {
+            "id": session.id,
+            "title": session.title,
+            "created_at": session.created_at.isoformat(),
+            "updated_at": session.updated_at.isoformat(),
+        }
+        for session in sessions
+    ]
+
+
+@router.get("/chat/sessions/{session_id}")
+def get_chat_session(
+    session_id: int,
+    current_user: CurrentUser,
+    db: Session = Depends(get_db),
+):
+    """Retrieve messages from a conversation owned by the user."""
+    chat_session = db.scalar(
+        select(ChatSession).where(
+            ChatSession.id == session_id,
+            ChatSession.user_id == current_user.id,
+        )
+    )
+
+    if chat_session is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Chat session not found.",
+        )
+
+    messages = db.scalars(
+        select(ChatMessage)
+        .where(ChatMessage.session_id == chat_session.id)
+        .order_by(ChatMessage.created_at.asc())
+    ).all()
+
+    return {
+        "id": chat_session.id,
+        "title": chat_session.title,
+        "created_at": chat_session.created_at.isoformat(),
+        "updated_at": chat_session.updated_at.isoformat(),
+        "messages": [
+            {
+                "id": message.id,
+                "role": message.role,
+                "content": message.content,
+                "source_used": message.source_used,
+                "citations": message.citations or [],
+                "trace": message.trace or [],
+                "created_at": message.created_at.isoformat(),
+            }
+            for message in messages
+        ],
+    }
+
+
 @router.post("/ingest")
 async def ingest(
-    current_admin: User = Depends(require_hr_admin),
+    current_admin: HRAdmin,
     db: Session = Depends(get_db),
     file: UploadFile = File(...),
     visibility: str = Form("company"),
     allowed_roles: str | None = Form(None),
     allowed_departments: str | None = Form(None),
 ):
+    """Upload HR documents and index them with access metadata."""
     original_filename = Path(file.filename or "").name
 
     if not original_filename:
