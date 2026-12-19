@@ -44,13 +44,15 @@ def health():
     return {"status": "ok", "service": settings.app_name}
 
 
+
 @router.post("/chat")
 def chat(
     payload: ChatRequest,
     current_user: CurrentUser,
     db: Session = Depends(get_db),
 ):
-    """Process a question and persist the conversation in PostgreSQL."""
+    """Process a question with conversation context and persist the response."""
+
     try:
         if payload.session_id is not None:
             chat_session = db.scalar(
@@ -74,6 +76,23 @@ def chat(
             db.commit()
             db.refresh(chat_session)
 
+        # Load previous conversation before saving the new question.
+        previous_messages = db.scalars(
+            select(ChatMessage)
+            .where(ChatMessage.session_id == chat_session.id)
+            .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+            .limit(10)
+        ).all()
+
+        conversation_history = [
+            {
+                "role": message.role,
+                "content": message.content,
+            }
+            for message in reversed(previous_messages)
+        ]
+
+        # Save the current user message.
         user_message = ChatMessage(
             session_id=chat_session.id,
             role="user",
@@ -83,10 +102,12 @@ def chat(
         db.commit()
         db.refresh(user_message)
 
+        # Run HRULEX with the previous conversation context.
         result = ask(
-            payload.question,
+            question=payload.question,
             user_role=current_user.role,
             user_department=current_user.department,
+            conversation_history=conversation_history,
         )
 
         assistant_message = ChatMessage(
@@ -118,7 +139,7 @@ def chat(
             "trace": result.get("trace", []),
             "citations": result.get("citations", []),
             "rewritten_query": result.get(
-                "current_query",
+                "rewritten_query",
                 payload.question,
             ),
         }
@@ -132,6 +153,7 @@ def chat(
             status_code=500,
             detail="Unable to process your question.",
         ) from exc
+
 
 
 @router.get("/chat/sessions")
