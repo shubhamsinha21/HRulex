@@ -184,7 +184,7 @@ function UploadModal({
 
           {/* Restricted access settings */}
           {visibility === 'restricted' && (
-            <div className="space-y-4 rounded-xl border border-amber-400/15 bg-amber-400/[0.04] p-4">
+            <div className="space-y-4 rounded-xl border border-amber-400/15 bg-amber-400/4 p-4">
               <div>
                 <label className="mb-2 block text-xs font-semibold text-emerald-100/75">
                   Allowed Roles
