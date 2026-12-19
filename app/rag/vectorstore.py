@@ -34,3 +34,41 @@ def get_embeddings():
             model_name=settings.embedding_model
         )
 
+def ensure_index():
+    """Connect to Pinecone and ensure the configured index exists."""
+    if not settings.pinecone_api_key:
+        raise RuntimeError("PINECONE_API_KEY is missing")
+
+    desired_dimension = get_embedding_dimension()
+
+    pc = Pinecone(api_key=settings.pinecone_api_key)
+    index_names = pc.list_indexes().names()
+
+    if settings.pinecone_index_name in index_names:
+        index_info = pc.describe_index(settings.pinecone_index_name)
+
+        if index_info.dimension != desired_dimension:
+            raise RuntimeError(
+                f"Pinecone index dimension mismatch. "
+                f"Existing: {index_info.dimension}, "
+                f"Required: {desired_dimension}. "
+                "Use a new index or the correct embedding model."
+            )
+
+    else:
+        pc.create_index(
+            name=settings.pinecone_index_name,
+            dimension=desired_dimension,
+            metric="cosine",
+            spec=ServerlessSpec(
+                cloud="aws",
+                region="us-east-1",
+            ),
+        )
+
+        while not pc.describe_index(
+            settings.pinecone_index_name
+        ).status["ready"]:
+            time.sleep(1)
+
+    return pc.Index(settings.pinecone_index_name)
