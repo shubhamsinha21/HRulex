@@ -148,3 +148,73 @@ def after_kb(state: AgentState) -> Literal["generate_from_kb", "search_web"]:
         if state["kb_grade"] == "good"
         else "search_web"
     )
+
+
+
+def search_web(state: AgentState):
+    """Search the public web when private HR evidence is insufficient."""
+    result = web_search_tool().invoke({
+        "query": state["current_query"]
+    })
+
+    lines = []
+    citations = []
+
+    if isinstance(result, dict):
+        if result.get("answer"):
+            lines.append("Search answer: " + result["answer"])
+
+        for item in result.get("results", []):
+            title = item.get("title", "")
+            url = item.get("url", "")
+            content = item.get("content", "")
+
+            lines.append(
+                f"Title: {title}\nURL: {url}\nContent: {content}"
+            )
+
+            citations.append({
+                "title": title or url,
+                "url": url,
+                "type": "web",
+            })
+    else:
+        lines.append(str(result))
+
+    return {
+        "web_results": "\n\n".join(lines),
+        "citations": citations,
+        "source_used": "web",
+        "trace": add_trace(
+            state,
+            "Web fallback → Tavily search",
+        ),
+    }
+
+
+def grade_web(state: AgentState):
+    """Evaluate whether public web results provide sufficient evidence."""
+    grader = llm().with_structured_output(
+        EvidenceGrade,
+        method="json_mode",
+    )
+
+    grade = grader.invoke(f"""
+Question: {state['question']}
+
+Web evidence:
+{state['web_results']}
+
+Return good if the evidence is sufficient and directly relevant.
+Otherwise return weak.
+
+Return valid JSON like {{"grade":"good"}} or {{"grade":"weak"}}.
+""")
+
+    return {
+        "web_grade": grade.grade,
+        "trace": add_trace(
+            state,
+            f"Web evidence grade → {grade.grade.upper()}",
+        ),
+    }
