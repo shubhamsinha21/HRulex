@@ -23,3 +23,12 @@ FDE:
 1. build + integration + deploy
 2. owns a working customer outcome
 3. hands on engineering
+
+# AI-FDE Tech Stack
+
+Application : Fast API + Python + Backend services
+AI : LLMs + prompting + RAG + agents + tool callings + evaluation
+Data : SQL + vector databases + ETL + document pipelines
+Integration : Rest APIs + webhooks + OAuth/SSO + 3rd party systems
+Cloud/ DevOps : Docker + CI/CD + cloud deployment + observability
+Engoineeing : Git + testing + security + debugging + system designs
