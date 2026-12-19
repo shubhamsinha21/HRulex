@@ -1,419 +1,551 @@
-import logging
-from typing import Literal
+
+from functools import lru_cache
+
 from langchain_groq import ChatGroq
 from langchain_tavily import TavilySearch
+from langchain_core.documents import Document
 from langgraph.graph import StateGraph, START, END
+
 from app.core.config import get_settings
 from app.rag.state import AgentState, RouteDecision, EvidenceGrade
 from app.rag.vectorstore import get_retriever
 
-logger = logging.getLogger(__name__)
+
 settings = get_settings()
 
 
-_llm = None
-_web_search = None
-
-
+@lru_cache
 def llm():
-    """Initialize and cache the Groq chat model."""
-    global _llm
-
-    if _llm is None:
-        if not settings.groq_api_key:
-            raise RuntimeError("GROQ_API_KEY is missing")
-
-        _llm = ChatGroq(
-            model=settings.groq_model,
-            temperature=0,
-            api_key=settings.groq_api_key,
-        )
-
-    return _llm
-
-
-
-def web_search_tool():
-    """Initialize and cache the Tavily web search tool."""
-    global _web_search
-
-    if _web_search is None:
-        if not settings.tavily_api_key:
-            raise RuntimeError("TAVILY_API_KEY is missing")
-
-        _web_search = TavilySearch(
-            tavily_api_key=settings.tavily_api_key,
-            max_results=5,
-            topic="general",
-            include_answer=True,
-            include_raw_content=False,
-        )
-
-    return _web_search
-
-
-def add_trace(state: AgentState, message: str):
-    """Append a message to the agent execution trace."""
-    return [*state.get("trace", []), message]
-
-
-
-def route_question(state: AgentState):
-    """Route HR questions privately and public questions to web search."""
-    router = llm().with_structured_output(
-        RouteDecision,
-        method="json_mode",
+    """Create the configured Groq chat model."""
+    return ChatGroq(
+        model=settings.groq_model,
+        temperature=0,
+        api_key=settings.groq_api_key,
     )
 
-    decision = router.invoke(f"""
-You route messages for an enterprise HR policy and employee support assistant.
 
-Use kb for ALL questions involving:
-- Company HR policies, leave, holidays, benefits and payroll.
-- Attendance, remote work, onboarding and performance.
-- Expenses, travel, workplace conduct and employee support.
-- Personal employment situations or company-specific information.
-- Any ambiguous question that could involve confidential HR information.
+@lru_cache
+def web_search_tool():
+    """Create the Tavily search tool for public information."""
+    return TavilySearch(
+        max_results=5,
+        topic="general",
+        include_answer=True,
+        api_key=settings.tavily_api_key,
+    )
 
-Use web ONLY for clearly public, non-HR information requests
-that do not involve the user's employer, employment or personal information.
 
-Use direct only for greetings, thanks and casual conversation.
+def add_trace(state: AgentState, message: str) -> list[str]:
+    """Append a workflow step to the execution trace."""
+    return state.get("trace", []) + [message]
 
-PRIVACY RULE:
-Never classify an HR, employment or employee-specific question as web.
-When uncertain, choose kb.
 
-Question: {state['question']}
+def route_question(state: AgentState) -> dict:
+    """Choose between private KB, public web search, and direct response."""
 
-Return valid JSON:
-{{"route":"kb"}}, {{"route":"direct"}} or {{"route":"web"}}.
-""")
+    router = llm().with_structured_output(
+        RouteDecision,
+        method="function_calling",
+    )
+
+    result = router.invoke([
+        (
+            "system",
+            """
+You are a routing classifier for an enterprise HR assistant.
+
+Choose exactly one route:
+
+1. kb:
+   Use for questions about the user's company, internal HR policies,
+   employee benefits, leave, payroll, company procedures, departments,
+   internal documents, and company-specific information.
+
+2. web:
+   Use only for clearly public information that does not require
+   internal company documents.
+   Examples:
+   - Public labour laws in India
+   - Government rules and regulations
+   - Public holidays and statutory requirements
+   - General industry news
+   - Publicly available information
+
+3. direct:
+   Use for greetings, thanks, casual conversation, and simple messages.
+
+Important:
+- When uncertain whether a question is company-specific, choose kb.
+- Never route an internal HR question to web just because KB evidence
+  might be unavailable.
+- Do not answer the question. Only classify it.
+"""
+        ),
+        ("human", state["question"]),
+    ])
 
     return {
-        "source_used": decision.route,
         "trace": add_trace(
             state,
-            f"Router → {decision.route.upper()}",
+            f"Question routed to: {result.route}",
         ),
     }
 
 
-def route_after_router(
-    state: AgentState,
-) -> Literal["retrieve_kb", "direct_answer", "search_web"]:
-    """Select the private KB, direct response or public web route."""
-    if state["source_used"] == "web":
+def route_after_router(state: AgentState) -> str:
+    """Direct the workflow according to the selected route."""
+
+    last_step = state.get("trace", [])[-1]
+
+    if "web" in last_step:
         return "search_web"
 
-    if state["source_used"] == "direct":
+    if "direct" in last_step:
         return "direct_answer"
 
     return "retrieve_kb"
 
 
+def retrieve_kb(state: AgentState) -> dict:
+    """Retrieve documents permitted for the authenticated user."""
 
-def route_after_router(state: AgentState) -> Literal["retrieve_kb", "direct_answer"]:
-    """Choose between knowledge retrieval and a direct response."""
-    return "retrieve_kb" if state["source_used"] == "kb" else "direct_answer"
-
-
-def retrieve_kb(state: AgentState):
-    """Retrieve HR documents allowed for the authenticated user."""
-    docs = get_retriever(
+    retriever = get_retriever(
         user_role=state["user_role"],
         user_department=state.get("user_department"),
-    ).invoke(state["current_query"])
+    )
+
+    documents = retriever.invoke(state["question"])
 
     return {
-        "kb_docs": docs,
+        "kb_docs": documents,
+        "source_used": "private_kb",
         "trace": add_trace(
             state,
-            f"Permission-aware KB retrieval → {len(docs)} chunks",
+            f"Retrieved {len(documents)} authorized KB document chunks",
         ),
     }
 
 
-def grade_kb(state: AgentState):
-    """Evaluate whether retrieved HR documents provide sufficient evidence."""
+def grade_kb(state: AgentState) -> dict:
+    """Check whether private KB evidence is sufficient."""
+
+    if not state.get("kb_docs"):
+        return {
+            "kb_grade": "weak",
+            "trace": add_trace(state, "No relevant private KB evidence found"),
+        }
+
     grader = llm().with_structured_output(
         EvidenceGrade,
-        method="json_mode",
+        method="function_calling",
     )
 
-    context = "\n\n".join(
-        f"Source: {d.metadata.get('source', 'unknown')}\n{d.page_content}"
-        for d in state["kb_docs"]
+    evidence = "\n\n".join(
+        document.page_content
+        for document in state["kb_docs"]
     )
 
-    grade = grader.invoke(f"""
-You grade evidence for an enterprise HR policy and employee support assistant.
+    result = grader.invoke([
+        (
+            "system",
+            """
+You are evaluating evidence for an enterprise HR assistant.
 
-Question: {state['question']}
+Determine whether the supplied internal documents contain enough
+relevant information to answer the question accurately.
 
-Private company HR KB evidence:
-{context}
+Return:
+- good: evidence directly supports a useful answer.
+- weak: evidence is missing, irrelevant, incomplete, or insufficient.
 
-Return good only if the evidence is sufficient to answer confidently and specifically.
-Otherwise return weak.
+Do not use outside knowledge to fill missing information.
+"""
+        ),
+        (
+            "human",
+            f"""
+Question:
+{state["question"]}
 
-JSON: {{"grade":"good"}} or {{"grade":"weak"}}.
-""")
+Internal evidence:
+{evidence}
+"""
+        ),
+    ])
 
     return {
-        "kb_grade": grade.grade,
+        "kb_grade": result.grade,
         "trace": add_trace(
             state,
-            f"KB evidence grade → {grade.grade.upper()}",
+            f"Private KB evidence graded: {result.grade}",
         ),
     }
 
 
+def after_kb(state: AgentState) -> str:
+    """Continue only when private evidence is sufficient."""
 
-def after_kb(
-    state: AgentState,
-) -> Literal["generate_from_kb", "insufficient"]:
-    """Keep HR questions private when internal evidence is insufficient."""
-    return (
-        "generate_from_kb"
-        if state["kb_grade"] == "good"
-        else "insufficient"
+    if state.get("kb_grade") == "good":
+        return "generate_from_kb"
+
+    return "insufficient"
+
+
+def format_kb_citations(documents: list[Document]) -> list[dict]:
+    """Create citations from retrieved document metadata."""
+
+    citations = []
+    seen = set()
+
+    for document in documents:
+        metadata = document.metadata or {}
+
+        source = (
+            metadata.get("source")
+            or metadata.get("original_filename")
+            or metadata.get("document_id")
+            or "Internal HR document"
+        )
+
+        key = str(source)
+
+        if key in seen:
+            continue
+
+        seen.add(key)
+
+        citations.append({
+            "source": str(source),
+            "document_id": metadata.get("document_id"),
+        })
+
+    return citations
+
+
+def generate_from_kb(state: AgentState) -> dict:
+    """Generate an answer grounded only in authorized internal documents."""
+
+    evidence = "\n\n".join(
+        document.page_content
+        for document in state["kb_docs"]
     )
 
+    response = llm().invoke([
+        (
+            "system",
+            """
+You are HRULEX, an enterprise HR policy assistant.
 
+Answer the employee's question using ONLY the supplied internal
+company documents.
 
-def search_web(state: AgentState):
-    """Search the public web when private HR evidence is insufficient."""
-    result = web_search_tool().invoke({
-        "query": state["current_query"]
-    })
+Rules:
+- Do not invent policies, benefits, amounts, or procedures.
+- Do not use external knowledge.
+- If a detail is not present in the evidence, clearly say so.
+- Keep the answer clear, professional, and concise.
+- Do not expose confidential information beyond the supplied evidence.
+"""
+        ),
+        (
+            "human",
+            f"""
+Question:
+{state["question"]}
 
-    lines = []
-    citations = []
-
-    if isinstance(result, dict):
-        if result.get("answer"):
-            lines.append("Search answer: " + result["answer"])
-
-        for item in result.get("results", []):
-            title = item.get("title", "")
-            url = item.get("url", "")
-            content = item.get("content", "")
-
-            lines.append(
-                f"Title: {title}\nURL: {url}\nContent: {content}"
-            )
-
-            citations.append({
-                "title": title or url,
-                "url": url,
-                "type": "web",
-            })
-    else:
-        lines.append(str(result))
+Authorized internal evidence:
+{evidence}
+"""
+        ),
+    ])
 
     return {
-        "web_results": "\n\n".join(lines),
-        "citations": citations,
+        "answer": response.content,
+        "source_used": "private_kb",
+        "citations": format_kb_citations(state["kb_docs"]),
+        "trace": add_trace(state, "Generated answer using private HR knowledge base"),
+    }
+
+
+def search_web(state: AgentState) -> dict:
+    """Search the public web for explicitly public questions."""
+
+    query = state.get("current_query") or state["question"]
+
+    if not settings.tavily_api_key:
+        return {
+            "web_results": "",
+            "web_grade": "weak",
+            "source_used": "web",
+            "trace": add_trace(state, "Tavily API key is not configured"),
+        }
+
+    result = web_search_tool().invoke({"query": query})
+
+    if isinstance(result, dict):
+        results = result.get("results", [])
+        answer = result.get("answer", "")
+
+        formatted_results = []
+
+        if answer:
+            formatted_results.append(f"Search summary:\n{answer}")
+
+        for item in results:
+            if isinstance(item, dict):
+                title = item.get("title", "")
+                content = item.get("content", "")
+                url = item.get("url", "")
+
+                formatted_results.append(
+                    f"Title: {title}\n"
+                    f"Content: {content}\n"
+                    f"URL: {url}"
+                )
+
+        web_text = "\n\n".join(formatted_results)
+
+    elif isinstance(result, list):
+        web_text = "\n\n".join(
+            str(item) for item in result
+        )
+
+    else:
+        web_text = str(result)
+
+    return {
+        "web_results": web_text,
         "source_used": "web",
         "trace": add_trace(
             state,
-            "Web fallback → Tavily search",
+            f"Public web search completed for: {query}",
         ),
     }
 
 
-def grade_web(state: AgentState):
-    """Evaluate whether public web results provide sufficient evidence."""
+def grade_web(state: AgentState) -> dict:
+    """Evaluate whether public search results are useful."""
+
+    if not state.get("web_results"):
+        return {
+            "web_grade": "weak",
+            "trace": add_trace(state, "No public web evidence returned"),
+        }
+
     grader = llm().with_structured_output(
         EvidenceGrade,
-        method="json_mode",
+        method="function_calling",
     )
 
-    grade = grader.invoke(f"""
-Question: {state['question']}
+    result = grader.invoke([
+        (
+            "system",
+            """
+You evaluate public web search evidence.
 
-Web evidence:
-{state['web_results']}
+Determine whether the supplied search results contain relevant,
+reliable, and sufficient information to answer the question.
 
-Return good if the evidence is sufficient and directly relevant.
-Otherwise return weak.
+Return:
+- good: relevant evidence is sufficient.
+- weak: evidence is missing, irrelevant, or insufficient.
 
-Return valid JSON like {{"grade":"good"}} or {{"grade":"weak"}}.
-""")
+Do not answer the question.
+"""
+        ),
+        (
+            "human",
+            f"""
+Question:
+{state["question"]}
+
+Public search results:
+{state["web_results"]}
+"""
+        ),
+    ])
 
     return {
-        "web_grade": grade.grade,
+        "web_grade": result.grade,
         "trace": add_trace(
             state,
-            f"Web evidence grade → {grade.grade.upper()}",
+            f"Public web evidence graded: {result.grade}",
         ),
     }
 
 
-def after_web(state: AgentState) -> Literal[
-    "generate_from_web",
-    "rewrite_query",
-    "insufficient",
-]:
-    """Choose the next step based on web evidence quality and retry limit."""
-    if state["web_grade"] == "good":
+def after_web(state: AgentState) -> str:
+    """Decide whether to answer, retry, or stop."""
+
+    if state.get("web_grade") == "good":
         return "generate_from_web"
 
-    if state["retry_count"] < settings.max_retries:
+    if state.get("retry_count", 0) < settings.max_retries:
         return "rewrite_query"
 
     return "insufficient"
 
 
+def rewrite_query(state: AgentState) -> dict:
+    """Rewrite a public search query when results are insufficient."""
 
-def rewrite_query(state: AgentState):
-    """Rewrite a public query without introducing private HR information."""
-    rewritten = llm().invoke(f"""
-Rewrite this public information search query for better web retrieval.
+    response = llm().invoke([
+        (
+            "system",
+            """
+You improve search queries for public information.
 
-Preserve its original public-information intent.
-Do not introduce company, employee, employment or personal information.
-Do not answer. Return only the rewritten query.
+Rewrite the user's question into a concise and specific web search query.
+Preserve the original meaning.
+Return only the rewritten query.
+"""
+        ),
+        (
+            "human",
+            f"""
+Original question:
+{state["question"]}
 
-Question: {state['question']}
-""").content.strip()
+Previous search query:
+{state.get("current_query") or state["question"]}
+
+Previous search results:
+{state.get("web_results", "")}
+"""
+        ),
+    ])
+
+    rewritten = response.content.strip()
 
     return {
         "current_query": rewritten,
-        "retry_count": state["retry_count"] + 1,
+        "rewritten_query": rewritten,
+        "retry_count": state.get("retry_count", 0) + 1,
+        "web_results": "",
+        "web_grade": "",
         "trace": add_trace(
             state,
-            f"Public query rewrite → {rewritten}",
+            f"Rewrote public search query: {rewritten}",
         ),
     }
 
 
+def generate_from_web(state: AgentState) -> dict:
+    """Answer public questions using retrieved web evidence."""
 
-def generate_from_kb(state: AgentState):
-    """Generate an HR answer using only private knowledge base evidence."""
-    context = "\n\n".join(
-        f"[Source: {d.metadata.get('source', 'unknown')}]\n{d.page_content}"
-        for d in state["kb_docs"]
-    )
+    response = llm().invoke([
+        (
+            "system",
+            """
+You are HRULEX, an enterprise assistant.
 
-    answer = llm().invoke(f"""
-You are an enterprise HR policy and employee support copilot.
+Answer the question using ONLY the supplied public web search evidence.
 
-Answer ONLY from the private company HR KB below.
-Be concise, practical, respectful, and policy-grounded.
-If steps are present, present them clearly.
-Do not invent policy details.
-Mention that the answer is based on the company's private knowledge base.
+Rules:
+- Do not invent facts or citations.
+- If evidence does not establish a detail, say so.
+- Clearly distinguish public information from company policy.
+- Do not present public information as an internal HR policy.
+- Keep the answer clear and concise.
+"""
+        ),
+        (
+            "human",
+            f"""
+Question:
+{state["question"]}
 
-Question: {state['question']}
-
-Private KB:
-{context}
-""").content
+Public web evidence:
+{state["web_results"]}
+"""
+        ),
+    ])
 
     citations = []
-    seen = set()
 
-    for d in state["kb_docs"]:
-        src = d.metadata.get("source", "Private KB")
+    # Extract source URLs from Tavily search results.
+    # The original result text is retained in the workflow trace/evidence.
+    for line in state.get("web_results", "").splitlines():
+        if line.startswith("URL:"):
+            url = line.replace("URL:", "", 1).strip()
 
-        if src not in seen:
-            seen.add(src)
-            citations.append({
-                "title": src.split("/")[-1],
-                "url": "",
-                "type": "private_kb",
-            })
+            if url:
+                citations.append({
+                    "source": url,
+                    "url": url,
+                })
 
     return {
-        "answer": answer,
-        "source_used": "private_kb",
+        "answer": response.content,
+        "source_used": "web",
         "citations": citations,
-        "trace": add_trace(
-            state,
-            "Answer generation → PRIVATE KB",
-        ),
+        "trace": add_trace(state, "Generated answer using public web evidence"),
     }
 
 
-def generate_from_web(state: AgentState):
-    """Generate an answer using external public web evidence."""
-    answer = llm().invoke(f"""
-You are an enterprise HR policy and employee support copilot.
+def direct_answer(state: AgentState) -> dict:
+    """Handle greetings and simple conversational messages."""
 
-The private company HR KB was insufficient.
+    response = llm().invoke([
+        (
+            "system",
+            """
+You are HRULEX, a helpful enterprise HR assistant.
 
-Answer ONLY from the web evidence below.
-Clearly say this is external public information and may require HR validation before being treated as company policy or employment guidance.
-
-Question: {state['question']}
-
-Web evidence:
-{state['web_results']}
-""").content
-
-    return {
-        "answer": answer,
-        "source_used": "web_search",
-        "trace": add_trace(
-            state,
-            "Answer generation → WEB SEARCH",
+Respond naturally to greetings and simple conversational messages.
+Do not invent company-specific HR policies.
+"""
         ),
-    }
-
-
-def direct_answer(state: AgentState):
-    """Respond directly to casual messages without knowledge retrieval."""
-    answer = llm().invoke(
-        f"Respond briefly and naturally to: {state['question']}"
-    ).content
+        ("human", state["question"]),
+    ])
 
     return {
-        "answer": answer,
+        "answer": response.content,
         "source_used": "direct",
-        "trace": add_trace(
-            state,
-            "Direct response → no retrieval",
-        ),
+        "citations": [],
+        "trace": add_trace(state, "Handled as a direct conversational response"),
     }
 
 
-def insufficient(state: AgentState):
-    """Return a safe fallback when reliable evidence is unavailable."""
+def insufficient(state: AgentState) -> dict:
+    """Return a safe response when evidence is insufficient."""
+
+    if state.get("source_used") == "private_kb":
+        answer = (
+            "I couldn't find sufficient information in the authorized "
+            "company HR documents to answer this question reliably. "
+            "Please contact your HR team for clarification."
+        )
+    else:
+        answer = (
+            "I couldn't find sufficient reliable public information "
+            "to answer this question. Please try rephrasing it."
+        )
+
     return {
-        "answer": (
-            "I couldn't find enough reliable evidence in the company HR "
-            "knowledge base or external search to answer confidently. "
-            "Please contact the HR team or provide more details."
-        ),
-        "source_used": "insufficient_evidence",
-        "trace": add_trace(
-            state,
-            "Stopped → insufficient reliable evidence",
-        ),
+        "answer": answer,
+        "citations": [],
+        "trace": add_trace(state, "Stopped because sufficient evidence was unavailable"),
     }
-
-# build graph
 
 
 def build_graph():
-    """Build and compile the HR assistant's LangGraph workflow."""
+    """Build and compile the HRULEX agentic RAG workflow."""
+
     graph = StateGraph(AgentState)
 
-    for name, fn in {
-        "route_question": route_question,
-        "retrieve_kb": retrieve_kb,
-        "grade_kb": grade_kb,
-        "search_web": search_web,
-        "grade_web": grade_web,
-        "rewrite_query": rewrite_query,
-        "generate_from_kb": generate_from_kb,
-        "generate_from_web": generate_from_web,
-        "direct_answer": direct_answer,
-        "insufficient": insufficient,
-    }.items():
-        graph.add_node(name, fn)
+    graph.add_node("route_question", route_question)
+    graph.add_node("retrieve_kb", retrieve_kb)
+    graph.add_node("grade_kb", grade_kb)
+    graph.add_node("generate_from_kb", generate_from_kb)
+
+    graph.add_node("search_web", search_web)
+    graph.add_node("grade_web", grade_web)
+    graph.add_node("rewrite_query", rewrite_query)
+    graph.add_node("generate_from_web", generate_from_web)
+
+    graph.add_node("direct_answer", direct_answer)
+    graph.add_node("insufficient", insufficient)
 
     graph.add_edge(START, "route_question")
 
@@ -422,21 +554,23 @@ def build_graph():
         route_after_router,
         {
             "retrieve_kb": "retrieve_kb",
+            "search_web": "search_web",
             "direct_answer": "direct_answer",
-            "search_web": "search_web"
         },
     )
 
     graph.add_edge("retrieve_kb", "grade_kb")
 
     graph.add_conditional_edges(
-    "grade_kb",
-    after_kb,
-    {
-        "generate_from_kb": "generate_from_kb",
-        "insufficient": "insufficient",
-    },
-)
+        "grade_kb",
+        after_kb,
+        {
+            "generate_from_kb": "generate_from_kb",
+            "insufficient": "insufficient",
+        },
+    )
+
+    graph.add_edge("generate_from_kb", END)
 
     graph.add_edge("search_web", "grade_web")
 
@@ -451,9 +585,8 @@ def build_graph():
     )
 
     graph.add_edge("rewrite_query", "search_web")
-
-    graph.add_edge("generate_from_kb", END)
     graph.add_edge("generate_from_web", END)
+
     graph.add_edge("direct_answer", END)
     graph.add_edge("insufficient", END)
 
@@ -465,11 +598,12 @@ agent_graph = build_graph()
 
 def ask(
     question: str,
-    user_role: str,
+    user_role: str = "employee",
     user_department: str | None = None,
-):
-    """Run the HR assistant workflow with the user's access context."""
-    initial: AgentState = {
+) -> dict:
+    """Run the HRULEX agent with the authenticated user's permissions."""
+
+    initial_state: AgentState = {
         "question": question,
         "current_query": question,
         "user_role": user_role,
@@ -483,6 +617,15 @@ def ask(
         "retry_count": 0,
         "trace": [],
         "citations": [],
+        "rewritten_query": "",
     }
 
-    return agent_graph.invoke(initial)
+    result = agent_graph.invoke(initial_state)
+
+    return {
+        "answer": result.get("answer", ""),
+        "source_used": result.get("source_used", ""),
+        "trace": result.get("trace", []),
+        "citations": result.get("citations", []),
+        "rewritten_query": result.get("rewritten_query", ""),
+    }
