@@ -5,6 +5,16 @@ jinja2==3.1.6
 python-multipart==0.0.20
 pydantic-settings==2.10.1
 
+# Database
+sqlalchemy==2.1.10
+alembic>=1.16,<2.0
+psycopg[binary]>=3.2,<4.0
+
+# Authentication and security
+pwdlib[argon2]>=0.2,<1.0
+email-validator>=2.2,<3.0
+
+# LangGraph and LangChain
 langgraph==1.1.10
 langchain-core>=1.8.2,<2.0.0
 langchain-community==0.4.2
@@ -12,11 +22,17 @@ langchain-groq==1.2.1
 langchain-tavily==0.2.18
 langchain-pinecone==0.2.13
 langchain-text-splitters==1.1.2
-langchain-huggingface==1.2.2 
+langchain-huggingface==1.2.2
 
+# Vector database and embeddings
 pinecone==7.3.0
 sentence-transformers==6.3.0
 
+# Document processing
 pypdf==6.16.2
 python-docx==1.2.0
 python-dotenv==1.1.1
+
+# Testing
+pytest>=8.3,<10
+httpx>=0.27,<1.0
