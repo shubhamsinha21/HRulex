@@ -6,3 +6,20 @@ FDE combines all multiple skills sets in one problem:-
 4. Consultant - understands business context and asks the right questions
 5. Product thinker  - prioritizes user value
 
+Solution engineer:
+
+1. demo + technical pre & post sales
+2. proves the product can solve the problems
+3. before, around and after the sales
+
+Consultant: 
+
+1. advice + transformation
+2. recommends processes and solutions
+3. may or may not build the system
+
+FDE:
+
+1. build + integration + deploy
+2. owns a working customer outcome
+3. hands on engineering
