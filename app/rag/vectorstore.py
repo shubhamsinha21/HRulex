@@ -33,6 +33,7 @@ def get_embeddings():
         _embeddings = HuggingFaceEmbeddings(
             model_name=settings.embedding_model
         )
+    return _embeddings
 
 def ensure_index():
     """Connect to Pinecone and ensure the configured index exists."""
@@ -78,10 +79,11 @@ def get_vectorstore():
 
     if _vectorstore is None:
         index = ensure_index()
+        embeddings = get_embeddings()
 
         _vectorstore = PineconeVectorStore(
             index=index,
-            embedding=get_embeddings(),
+            embedding=embeddings,
             namespace=settings.pinecone_namespace,
         )
 
