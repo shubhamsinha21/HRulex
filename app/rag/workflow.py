@@ -218,3 +218,38 @@ Return valid JSON like {{"grade":"good"}} or {{"grade":"weak"}}.
             f"Web evidence grade → {grade.grade.upper()}",
         ),
     }
+
+
+def after_web(state: AgentState) -> Literal[
+    "generate_from_web",
+    "rewrite_query",
+    "insufficient",
+]:
+    """Choose the next step based on web evidence quality and retry limit."""
+    if state["web_grade"] == "good":
+        return "generate_from_web"
+
+    if state["retry_count"] < settings.max_retries:
+        return "rewrite_query"
+
+    return "insufficient"
+
+
+def rewrite_query(state: AgentState):
+    """Rewrite the question to improve HR knowledge and web retrieval."""
+    rewritten = llm().invoke(f"""
+Rewrite this HR/employee-support question for better private knowledge retrieval and public web search.
+
+Preserve intent, add useful HR/policy keywords, do not answer, return only the query.
+
+Question: {state['question']}
+""").content.strip()
+
+    return {
+        "current_query": rewritten,
+        "retry_count": state["retry_count"] + 1,
+        "trace": add_trace(
+            state,
+            f"Query rewrite → {rewritten}",
+        ),
+    }
