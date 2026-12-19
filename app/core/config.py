@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     # Pinecone
     pinecone_api_key: str = ""
     pinecone_index_name: str = "hrulex-kb"
-    pinecone_namespace: str = "company-hr-kb"
+    pinecone_namespace: str = "company-hr-kb-acl-v1"
 
     # Embeddings and RAG
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"

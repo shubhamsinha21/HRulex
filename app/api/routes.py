@@ -1,16 +1,21 @@
 
 from pathlib import Path
 from typing import Annotated
+import uuid
 
-from fastapi import APIRouter, UploadFile, File, HTTPException, Depends
+from fastapi import APIRouter, UploadFile, File, Form, HTTPException, Depends
 from pydantic import BaseModel, Field
+
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
 
 from app.core.config import get_settings
 from app.api.dependencies import get_current_user, require_hr_admin
 from app.models import User
 from app.rag.workflow import ask
 from app.rag.vectorstore import add_documents
-from app.services.ingestion import load_file, chunk_documents, SUPPORTED
+from app.services.ingestion import load_file, chunk_documents, SUPPORTED, ingest_document
 from app.services.audit import write_audit
 
 router = APIRouter(prefix="/api")
@@ -24,6 +29,7 @@ HRAdmin = Annotated[User, Depends(require_hr_admin)]
 class ChatRequest(BaseModel):
     question: str = Field(min_length=2, max_length=3000)
 
+"""Upload HR documents and index them with role-based access metadata."""
 
 @router.get("/health")
 def health():
@@ -35,7 +41,11 @@ def health():
 def chat(payload: ChatRequest, current_user: CurrentUser):
     """Process authenticated employee questions through the existing RAG workflow."""
     try:
-        result = ask(payload.question)
+        result = ask(
+            payload.question,
+            user_role=current_user.role,
+            user_department=current_user.department,
+        )
 
         write_audit(
             payload.question,
@@ -60,42 +70,106 @@ def chat(payload: ChatRequest, current_user: CurrentUser):
 
 @router.post("/ingest")
 async def ingest(
-    current_admin: HRAdmin,
+    current_admin: User = Depends(require_hr_admin),
+    db: Session = Depends(get_db),
     file: UploadFile = File(...),
+    visibility: str = Form("company"),
+    allowed_roles: str | None = Form(None),
+    allowed_departments: str | None = Form(None),
 ):
-    """Allow HR Admins to upload and index HR knowledge documents."""
-    suffix = Path(file.filename or "").suffix.lower()
+    original_filename = Path(file.filename or "").name
+
+    if not original_filename:
+        raise HTTPException(status_code=400, detail="Filename is required.")
+
+    suffix = Path(original_filename).suffix.lower()
 
     if suffix not in SUPPORTED:
         raise HTTPException(
             status_code=400,
-            detail=f"Supported: {', '.join(sorted(SUPPORTED))}",
+            detail=f"Unsupported file type. Supported: {', '.join(sorted(SUPPORTED))}",
+        )
+
+    if visibility not in {"company", "restricted"}:
+        raise HTTPException(
+            status_code=400,
+            detail="Visibility must be company or restricted.",
+        )
+
+    roles = [
+        value.strip()
+        for value in (allowed_roles or "").split(",")
+        if value.strip()
+    ]
+
+    departments = [
+        value.strip()
+        for value in (allowed_departments or "").split(",")
+        if value.strip()
+    ]
+
+    if any(role not in {"employee", "hr_admin"} for role in roles):
+        raise HTTPException(
+            status_code=400,
+            detail="Allowed roles must be employee or hr_admin.",
+        )
+
+    if visibility == "restricted" and not roles and not departments:
+        raise HTTPException(
+            status_code=400,
+            detail="Restricted documents need at least one role or department rule.",
+        )
+
+    max_size = 10 * 1024 * 1024
+    contents = await file.read(max_size + 1)
+
+    if not contents:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+    if len(contents) > max_size:
+        raise HTTPException(
+            status_code=413,
+            detail="File size exceeds the 10 MB upload limit.",
         )
 
     upload_dir = Path(settings.upload_dir)
     upload_dir.mkdir(parents=True, exist_ok=True)
 
-    filename = Path(file.filename).name
-    dest = upload_dir / filename
+    stored_filename = f"{uuid.uuid4().hex}{suffix}"
+    file_path = upload_dir / stored_filename
+    storage_key = f"uploads/{stored_filename}"
 
     try:
-        dest.write_bytes(await file.read())
+        file_path.write_bytes(contents)
 
-        docs = load_file(dest)
-        chunks = chunk_documents(docs)
-        ids = add_documents(chunks)
+        document = ingest_document(
+            db=db,
+            path=file_path,
+            uploaded_by=current_admin.id,
+            storage_key=storage_key,
+            visibility=visibility,
+            allowed_roles=roles,
+            allowed_departments=departments,
+            original_filename=original_filename,
+        )
 
         return {
-            "message": "Document indexed",
-            "file": dest.name,
-            "chunks": len(chunks),
-            "ids_created": len(ids),
+            "message": "Document indexed successfully.",
+            "document_id": document.id,
+            "filename": document.original_filename,
+            "status": document.status,
+            "visibility": document.visibility,
+            "allowed_roles": document.allowed_roles,
+            "allowed_departments": document.allowed_departments,
         }
+
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     except Exception as exc:
         raise HTTPException(
             status_code=500,
-            detail="Document ingestion failed.",
+            detail="Document ingestion failed. Check the server logs.",
         ) from exc
 
     finally:

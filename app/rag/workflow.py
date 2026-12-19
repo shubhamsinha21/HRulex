@@ -93,17 +93,19 @@ def route_after_router(state: AgentState) -> Literal["retrieve_kb", "direct_answ
 
 
 def retrieve_kb(state: AgentState):
-    """Retrieve relevant HR knowledge base documents."""
-    docs = get_retriever().invoke(state["current_query"])
+    """Retrieve HR documents allowed for the authenticated user."""
+    docs = get_retriever(
+        user_role=state["user_role"],
+        user_department=state.get("user_department"),
+    ).invoke(state["current_query"])
 
     return {
         "kb_docs": docs,
         "trace": add_trace(
             state,
-            f"Private KB retrieval → {len(docs)} chunks",
+            f"Permission-aware KB retrieval → {len(docs)} chunks",
         ),
     }
-
 
 
 def grade_kb(state: AgentState):
@@ -427,11 +429,17 @@ def build_graph():
 agent_graph = build_graph()
 
 
-def ask(question: str):
-    """Run the HR assistant workflow for a user question."""
+def ask(
+    question: str,
+    user_role: str,
+    user_department: str | None = None,
+):
+    """Run the HR assistant workflow with the user's access context."""
     initial: AgentState = {
         "question": question,
         "current_query": question,
+        "user_role": user_role,
+        "user_department": user_department,
         "kb_docs": [],
         "web_results": "",
         "kb_grade": "",
