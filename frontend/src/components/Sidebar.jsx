@@ -11,6 +11,8 @@ import {
   MessageSquareText,
   ChevronRight,
   Clock3,
+  LogOut,
+  UserRound,
 } from 'lucide-react'
 
 const workflowSteps = [
@@ -22,8 +24,14 @@ const workflowSteps = [
   { icon: BrainCircuit, label: 'Grounded answer', color: 'text-yellow-300', bg: 'bg-yellow-400/10' },
 ]
 
+/** Displays HRULEX navigation and workflow information.
+ * Shows account details and role-based document upload controls.
+ */
 function Sidebar({
   onOpenUpload,
+  canUpload = false,
+  currentUser,
+  onLogout,
   sessions = [],
   activeSessionId,
   onNewChat,
@@ -196,54 +204,64 @@ function Sidebar({
         </div>
       </div>
 
-      {/* Bottom section */}
-      <div className="relative mt-auto space-y-4 p-5">
-        <button
-          type="button"
-          onClick={onOpenUpload}
-          className="group flex w-full items-center justify-between rounded-xl border border-emerald-400/25 bg-linear-to-r from-emerald-500/15 to-amber-500/[0.07] px-4 py-3.5 text-left transition-all duration-200 hover:border-amber-300/40 hover:from-emerald-500/25 hover:to-amber-500/15 hover:shadow-lg hover:shadow-emerald-950/30"
-        >
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-400/15 bg-emerald-400/10">
-              <Plus size={17} className="text-emerald-300" />
+      {/* Account and actions */}
+      <div className="relative mt-auto space-y-3 p-5">
+
+        {canUpload && (
+          <button
+            type="button"
+            onClick={onOpenUpload}
+            className="group flex w-full items-center justify-between rounded-xl border border-emerald-400/25 bg-linear-to-r from-emerald-500/15 to-amber-500/[0.07] px-4 py-3.5 text-left transition-all duration-200 hover:border-amber-300/40 hover:from-emerald-500/25 hover:to-amber-500/15 hover:shadow-lg hover:shadow-emerald-950/30"
+          >
+            <div className="flex items-center gap-3">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-400/15 bg-emerald-400/10">
+                <Plus size={17} className="text-emerald-300" />
+              </div>
+
+              <div>
+                <p className="text-xs font-semibold text-emerald-50">
+                  Add HR Document
+                </p>
+                <p className="mt-0.5 text-[10px] text-emerald-100/45">
+                  Expand private knowledge
+                </p>
+              </div>
             </div>
 
-            <div>
-              <p className="text-xs font-semibold text-emerald-50">
-                Add HR Document
-              </p>
-              <p className="mt-0.5 text-[10px] text-emerald-100/45">
-                Expand private knowledge
-              </p>
-            </div>
+            <ChevronRight
+              size={15}
+              className="text-amber-300/70 transition-transform group-hover:translate-x-1"
+            />
+          </button>
+        )}
+
+        {/* Logged-in user */}
+        <div className="flex items-center gap-3 border-t border-emerald-900/50 pt-4">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-800/40 bg-[#153326]">
+            <UserRound size={16} className="text-emerald-300" />
           </div>
 
-          <ChevronRight
-            size={15}
-            className="text-amber-300/70 transition-transform group-hover:translate-x-1"
-          />
-        </button>
-
-        <div className="flex items-center gap-2 border-t border-emerald-900/50 pt-4">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-800/40 bg-[#153326]">
-            <MessageSquareText size={14} className="text-emerald-300" />
-          </div>
-
-          <div>
-            <p className="text-[10px] font-medium text-emerald-50/85">
-              Employee Support
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-semibold text-emerald-50">
+              {currentUser?.full_name || 'User'}
             </p>
-            <p className="text-[10px] text-emerald-100/40">
-              Powered by Agentic AI
+            <p className="truncate text-[10px] text-emerald-100/45">
+              {currentUser?.email}
             </p>
-          </div>
-
-          <div className="ml-auto flex items-center gap-1.5">
-            <span className="h-1.5 w-1.5 rounded-full bg-lime-400 shadow-[0_0_8px_rgba(163,230,53,0.7)]" />
-            <span className="text-[9px] font-medium text-lime-300">
-              Ready
+            <span className="mt-1 inline-block rounded-md border border-emerald-400/20 bg-emerald-400/10 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-emerald-300">
+              {currentUser?.role === 'hr_admin' ? 'HR Admin' : 'Employee'}
             </span>
           </div>
+
+          <button
+            type="button"
+            onClick={onLogout}
+            title="Sign out"
+            aria-label="Sign out"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-red-400/15 bg-red-400/5 text-red-300/70 transition hover:border-red-400/30 hover:bg-red-400/10 hover:text-red-300"
+          >
+            <LogOut size={16} />
+          </button>
         </div>
       </div>
     </aside>
