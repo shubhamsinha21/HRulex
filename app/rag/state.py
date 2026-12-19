@@ -10,11 +10,7 @@ class RouteDecision(BaseModel):
     """Classify the question into an appropriate response route."""
 
     route: Literal["kb", "direct", "web"] = Field(
-        description=(
-            "Use kb for company-specific HR and policy questions, "
-            "web for clearly public information, and direct for greetings "
-            "or simple conversation."
-        )
+        description="kb for private HR questions, web for public information, direct for casual chat."
     )
 
 
@@ -28,6 +24,9 @@ class EvidenceGrade(BaseModel):
 
 class AgentState(TypedDict):
     question: str
+    original_question: str
+    conversation_history: list[dict]
+
     current_query: str
     user_role: str
     user_department: str | None
@@ -44,5 +43,4 @@ class AgentState(TypedDict):
     retry_count: int
     trace: list[str]
     citations: list[dict]
-
     rewritten_query: str
