@@ -1,0 +1,8 @@
+FDE combines all multiple skills sets in one problem:-
+
+1. Software engineer - strong coding, APIs, system design, debugging
+2. AI/Data engineer - LLMs, RAG, agents, data pipelines, evaluation
+3. Solution architect - designs how systems connect and scale
+4. Consultant - understands business context and asks the right questions
+5. Product thinker  - prioritizes user value
+
