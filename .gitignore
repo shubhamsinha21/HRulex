@@ -1,1 +1,67 @@
+
+# Environment variables and secrets
 .env
+.env.*
+!.env.example
+.envrc
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Python cache and compiled files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Logs
+*.log
+
+# SQLite database and journals
+*.sqlite3
+*.sqlite3-journal
+*.db
+
+# Test and coverage files
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# Type checking and linting
+.mypy_cache/
+.dmypy.json
+.ruff_cache/
+.pyre/
+.pytype/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Build and distribution
+build/
+dist/
+*.egg-info/
+
+# IDE and editor files
+.idea/
+.vscode/
+.spyproject/
+.spyproject/
+
+# Temporary files
+tempCodeRunnerFile.py
+*.tmp
+*.bak
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Uploaded documents (ignore contents, retain folder)
+uploads/*
+!uploads/.gitkeep
