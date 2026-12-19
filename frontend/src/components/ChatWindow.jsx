@@ -6,15 +6,22 @@ import {
   ShieldCheck,
   Sparkles,
   Zap,
+  Menu,
 } from 'lucide-react'
 
 import ChatMessage from './ChatMessage'
 import ChatInput from './ChatInput'
 
 /** Displays the HRULEX conversation and welcome screen.
- * Keeps the latest message visible as the conversation grows.
+ * Provides mobile controls for accessing the hidden side panels.
  */
-function ChatWindow({ messages, onSend, isLoading }) {
+function ChatWindow({
+  messages,
+  onSend,
+  isLoading,
+  onOpenSidebar,
+  onOpenTrace,
+}) {
   const bottomRef = useRef(null)
 
   useEffect(() => {
@@ -25,22 +32,37 @@ function ChatWindow({ messages, onSend, isLoading }) {
     <main className="flex min-w-0 flex-1 flex-col bg-[#0b1b13]">
 
       {/* Top navigation */}
-      <header className="flex h-19 shrink-0 items-center justify-between border-b border-emerald-900/40 bg-[#0d2017]/90 px-5 backdrop-blur-xl md:px-8">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-sm font-semibold tracking-wide text-emerald-50 md:text-base">
-              Employee Knowledge Copilot
-            </h1>
-            <span className="hidden rounded-md border border-emerald-400/20 bg-emerald-400/8 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300 sm:inline-flex">
-              HRULEX
-            </span>
+      <header className="flex h-19 shrink-0 items-center justify-between gap-2 border-b border-emerald-900/40 bg-[#0d2017]/90 px-3 backdrop-blur-xl sm:px-5 md:px-8">
+
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+
+          {/* Mobile sidebar button */}
+          <button
+            type="button"
+            onClick={onOpenSidebar}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-400/15 bg-emerald-400/[0.06] text-emerald-300 transition hover:bg-emerald-400/15 min-[761px]:hidden"
+            aria-label="Open navigation menu"
+          >
+            <Menu size={19} />
+          </button>
+
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h1 className="truncate text-sm font-semibold tracking-wide text-emerald-50 md:text-base">
+                Employee Knowledge Copilot
+              </h1>
+              <span className="hidden rounded-md border border-emerald-400/20 bg-emerald-400/8 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-300 sm:inline-flex">
+                HRULEX
+              </span>
+            </div>
+            <p className="mt-1 hidden text-xs text-emerald-100/40 sm:block">
+              Your intelligent workplace knowledge assistant
+            </p>
           </div>
-          <p className="mt-1 text-xs text-emerald-100/40">
-            Your intelligent workplace knowledge assistant
-          </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+
           <div className="hidden items-center gap-2 rounded-full border border-lime-400/15 bg-lime-400/6 px-3 py-1.5 sm:flex">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-lime-400" />
             <span className="text-[11px] font-medium text-lime-300">
@@ -48,12 +70,22 @@ function ChatWindow({ messages, onSend, isLoading }) {
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-full border border-amber-400/20 bg-amber-400/[0.07] px-3 py-1.5">
+          <div className="flex items-center gap-1.5 rounded-full border border-amber-400/20 bg-amber-400/[0.07] px-2.5 py-1.5 sm:px-3">
             <Zap size={12} className="text-amber-300" />
-            <span className="text-[11px] font-medium text-amber-200">
+            <span className="text-[10px] font-medium text-amber-200 sm:text-[11px]">
               Agentic RAG
             </span>
           </div>
+
+          {/* Mobile agent trace button */}
+          <button
+            type="button"
+            onClick={onOpenTrace}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-400/20 bg-amber-400/[0.07] text-amber-300 transition hover:bg-amber-400/15 min-[1051px]:hidden"
+            aria-label="Open agent trace"
+          >
+            <Activity size={18} />
+          </button>
         </div>
       </header>
 
