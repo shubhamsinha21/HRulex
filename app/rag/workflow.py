@@ -84,3 +84,22 @@ Return valid JSON like {{"route":"kb"}}.
             f"Router → {decision.route.upper()}",
         ),
     }
+
+
+
+def route_after_router(state: AgentState) -> Literal["retrieve_kb", "direct_answer"]:
+    """Choose between knowledge retrieval and a direct response."""
+    return "retrieve_kb" if state["source_used"] == "kb" else "direct_answer"
+
+
+def retrieve_kb(state: AgentState):
+    """Retrieve relevant HR knowledge base documents."""
+    docs = get_retriever().invoke(state["current_query"])
+
+    return {
+        "kb_docs": docs,
+        "trace": add_trace(
+            state,
+            f"Private KB retrieval → {len(docs)} chunks",
+        ),
+    }
