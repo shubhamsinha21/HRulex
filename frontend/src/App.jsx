@@ -1,5 +1,5 @@
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 
 import Sidebar from './components/Sidebar'
@@ -9,17 +9,21 @@ import UploadModal from './components/UploadModal'
 
 import {
   sendChatMessage,
+  getChatSessions,
+  getChatSession,
   uploadHRDocument,
 } from './services/api'
 
-/** Connects HRULEX interface components with backend APIs.
- * Manages chat, mobile navigation drawers, and document uploads.
+/** Connects HRULEX UI with authenticated chat and document APIs.
+ * Manages conversations, agent traces, mobile navigation, and uploads.
  */
 function App() {
   const [messages, setMessages] = useState([])
+  const [sessions, setSessions] = useState([])
+  const [activeSessionId, setActiveSessionId] = useState(null)
+
   const [trace, setTrace] = useState([])
   const [sourceUsed, setSourceUsed] = useState('—')
-
   const [isLoading, setIsLoading] = useState(false)
 
   const [isUploadOpen, setIsUploadOpen] = useState(false)
@@ -28,7 +32,59 @@ function App() {
 
   const [activeMobilePanel, setActiveMobilePanel] = useState(null)
 
-  // Send a question to the HRULEX backend.
+  // Load the user's saved conversations.
+  const refreshSessions = async () => {
+    try {
+      const data = await getChatSessions()
+      setSessions(Array.isArray(data) ? data : data.sessions || [])
+    } catch (error) {
+      console.error('Unable to load chat history:', error.message)
+    }
+  }
+
+  useEffect(() => {
+    refreshSessions()
+  }, [])
+
+  // Start a fresh conversation.
+  const handleNewChat = () => {
+    setMessages([])
+    setActiveSessionId(null)
+    setTrace([])
+    setSourceUsed('—')
+    setActiveMobilePanel(null)
+  }
+
+  // Load an existing conversation.
+  const handleSelectSession = async (sessionId) => {
+    if (isLoading) return
+
+    try {
+      const data = await getChatSession(sessionId)
+      const savedMessages = Array.isArray(data)
+        ? data
+        : data.messages || []
+
+      setMessages(
+        savedMessages.map((message) => ({
+          id: message.id,
+          role: message.role,
+          content: message.content,
+          source: message.source_used,
+          citations: message.citations || [],
+        }))
+      )
+
+      setActiveSessionId(sessionId)
+      setTrace([])
+      setSourceUsed('—')
+      setActiveMobilePanel(null)
+    } catch (error) {
+      console.error('Unable to load conversation:', error.message)
+    }
+  }
+
+  // Send a question and persist it in the active conversation.
   const handleSend = async (question) => {
     if (!question.trim() || isLoading) return
 
@@ -46,12 +102,14 @@ function App() {
     setSourceUsed('Running')
 
     try {
-      const data = await sendChatMessage(question)
+      const data = await sendChatMessage(question, activeSessionId)
+
+      setActiveSessionId(data.session_id)
 
       setMessages((previous) => [
         ...previous,
         {
-          id: crypto.randomUUID(),
+          id: data.message_id || crypto.randomUUID(),
           role: 'assistant',
           content: data.answer || 'No answer was returned.',
           source: data.source_used,
@@ -61,6 +119,8 @@ function App() {
 
       setTrace(data.trace || [])
       setSourceUsed(data.source_used || '—')
+
+      await refreshSessions()
     } catch (error) {
       setMessages((previous) => [
         ...previous,
@@ -79,17 +139,17 @@ function App() {
   }
 
   // Upload and index an HR knowledge document.
-  const handleUpload = async (file, adminKey) => {
+  const handleUpload = async (file, options = {}) => {
     if (isUploading) return
 
     setIsUploading(true)
     setUploadStatus('Indexing document...')
 
     try {
-      const data = await uploadHRDocument(file, adminKey)
+      const data = await uploadHRDocument(file, options)
 
       setUploadStatus(
-        `Indexed ${data.file}: ${data.chunks} chunks.`
+        `Indexed ${data.filename || file.name} successfully.`
       )
     } catch (error) {
       setUploadStatus(`Error: ${error.message}`)
@@ -113,12 +173,20 @@ function App() {
     setActiveMobilePanel(null)
   }
 
+  const sidebarProps = {
+    onOpenUpload: handleOpenUpload,
+    sessions,
+    activeSessionId,
+    onNewChat: handleNewChat,
+    onSelectSession: handleSelectSession,
+  }
+
   return (
     <div className="flex h-screen min-h-150 w-full overflow-hidden bg-[#071510]">
 
       {/* Desktop sidebar */}
       <div className="hidden h-full shrink-0 min-[761px]:flex">
-        <Sidebar onOpenUpload={handleOpenUpload} />
+        <Sidebar {...sidebarProps} />
       </div>
 
       {/* Main chat interface */}
@@ -160,7 +228,7 @@ function App() {
             <X size={18} />
           </button>
 
-          <Sidebar onOpenUpload={handleOpenUpload} />
+          <Sidebar {...sidebarProps} />
         </div>
       )}
 
