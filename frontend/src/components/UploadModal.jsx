@@ -3,16 +3,16 @@ import { useRef, useState } from 'react'
 import {
   FileText,
   FileUp,
-  KeyRound,
   X,
   UploadCloud,
   CheckCircle2,
   AlertCircle,
   LoaderCircle,
+  ShieldCheck,
 } from 'lucide-react'
 
-/** Handles HR document selection and upload.
- * Displays access, progress, success, and error states.
+/** Handles HR document uploads and access permissions.
+ * Supports company-wide and restricted document visibility.
  */
 function UploadModal({
   isOpen,
@@ -22,7 +22,9 @@ function UploadModal({
   uploadStatus,
 }) {
   const [file, setFile] = useState(null)
-  const [adminKey, setAdminKey] = useState('')
+  const [visibility, setVisibility] = useState('company')
+  const [allowedRoles, setAllowedRoles] = useState('employee')
+  const [allowedDepartments, setAllowedDepartments] = useState('')
   const fileInputRef = useRef(null)
 
   if (!isOpen) return null
@@ -30,16 +32,36 @@ function UploadModal({
   const handleSubmit = (event) => {
     event.preventDefault()
 
-    if (!file || !adminKey.trim() || isUploading) return
+    if (!file || isUploading) return
 
-    onUpload(file, adminKey.trim())
+    const roles = allowedRoles
+      .split(',')
+      .map((role) => role.trim())
+      .filter(Boolean)
+
+    const departments = allowedDepartments
+      .split(',')
+      .map((department) => department.trim())
+      .filter(Boolean)
+
+    if (visibility === 'restricted' && !roles.length && !departments.length) {
+      return
+    }
+
+    onUpload(file, {
+      visibility,
+      allowedRoles: visibility === 'restricted' ? roles : [],
+      allowedDepartments: visibility === 'restricted' ? departments : [],
+    })
   }
 
   const handleClose = () => {
     if (isUploading) return
 
     setFile(null)
-    setAdminKey('')
+    setVisibility('company')
+    setAllowedRoles('employee')
+    setAllowedDepartments('')
     onClose()
   }
 
@@ -76,31 +98,13 @@ function UploadModal({
           </h2>
 
           <p className="mt-2 max-w-sm text-sm leading-6 text-emerald-100/55">
-            Add company knowledge to HRULEX. Your document will be processed,
+            Add company knowledge to HRULEX. Documents are processed,
             embedded, and indexed for future retrieval.
           </p>
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-6 p-6">
-
-          {/* Admin key */}
-          <div>
-            <label className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-100/70">
-              <KeyRound size={14} className="text-amber-300" />
-              Admin Access Key
-            </label>
-
-            <input
-              type="password"
-              value={adminKey}
-              onChange={(event) => setAdminKey(event.target.value)}
-              placeholder="Enter your admin key"
-              required
-              disabled={isUploading}
-              className="w-full rounded-xl border border-emerald-400/15 bg-[#071810] px-4 py-3 text-sm text-emerald-50 outline-none transition placeholder:text-emerald-100/25 focus:border-emerald-400/50 focus:ring-2 focus:ring-emerald-400/10 disabled:opacity-50"
-            />
-          </div>
+        <form onSubmit={handleSubmit} className="space-y-5 p-6">
 
           {/* File selection */}
           <div>
@@ -124,7 +128,7 @@ function UploadModal({
               type="button"
               disabled={isUploading}
               onClick={() => fileInputRef.current?.click()}
-              className="group flex w-full flex-col items-center rounded-2xl border border-dashed border-emerald-300/20 bg-[#081a11] px-5 py-8 text-center transition hover:border-emerald-300/50 hover:bg-emerald-400/4 disabled:opacity-50"
+              className="group flex w-full flex-col items-center rounded-2xl border border-dashed border-emerald-300/20 bg-[#081a11] px-5 py-7 text-center transition hover:border-emerald-300/50 hover:bg-emerald-400/4 disabled:opacity-50"
             >
               <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-300/10 bg-amber-300/10 transition group-hover:bg-emerald-400/10">
                 <FileUp
@@ -148,12 +152,73 @@ function UploadModal({
                     Click to browse your files
                   </span>
                   <span className="mt-2 text-xs text-emerald-100/40">
-                    Supported formats: PDF, TXT, MD, DOCX
+                    PDF, TXT, MD, DOCX
                   </span>
                 </>
               )}
             </button>
           </div>
+
+          {/* Document visibility */}
+          <div>
+            <label className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-100/70">
+              <ShieldCheck size={14} className="text-amber-300" />
+              Document Access
+            </label>
+
+            <select
+              value={visibility}
+              onChange={(event) => setVisibility(event.target.value)}
+              disabled={isUploading}
+              className="w-full rounded-xl border border-emerald-400/15 bg-[#071810] px-4 py-3 text-sm text-emerald-50 outline-none focus:border-emerald-400/50 disabled:opacity-50"
+            >
+              <option value="company">Company-wide access</option>
+              <option value="restricted">Restricted access</option>
+            </select>
+
+            <p className="mt-2 text-[11px] leading-5 text-emerald-100/40">
+              Company-wide documents are available to all employees.
+              Restricted documents follow the configured access rules.
+            </p>
+          </div>
+
+          {/* Restricted access settings */}
+          {visibility === 'restricted' && (
+            <div className="space-y-4 rounded-xl border border-amber-400/15 bg-amber-400/[0.04] p-4">
+              <div>
+                <label className="mb-2 block text-xs font-semibold text-emerald-100/75">
+                  Allowed Roles
+                </label>
+                <input
+                  type="text"
+                  value={allowedRoles}
+                  onChange={(event) => setAllowedRoles(event.target.value)}
+                  placeholder="employee, hr_admin"
+                  disabled={isUploading}
+                  className="w-full rounded-xl border border-emerald-400/15 bg-[#071810] px-4 py-3 text-sm text-emerald-50 outline-none placeholder:text-emerald-100/25 focus:border-emerald-400/50 disabled:opacity-50"
+                />
+              </div>
+
+              <div>
+                <label className="mb-2 block text-xs font-semibold text-emerald-100/75">
+                  Allowed Departments
+                </label>
+                <input
+                  type="text"
+                  value={allowedDepartments}
+                  onChange={(event) => setAllowedDepartments(event.target.value)}
+                  placeholder="Engineering, Finance"
+                  disabled={isUploading}
+                  className="w-full rounded-xl border border-emerald-400/15 bg-[#071810] px-4 py-3 text-sm text-emerald-50 outline-none placeholder:text-emerald-100/25 focus:border-emerald-400/50 disabled:opacity-50"
+                />
+              </div>
+
+              <p className="text-[10px] leading-5 text-amber-200/55">
+                Separate multiple values with commas. Matching role or
+                department permissions determine access.
+              </p>
+            </div>
+          )}
 
           {/* Upload status */}
           {uploadStatus && (
@@ -202,7 +267,13 @@ function UploadModal({
 
             <button
               type="submit"
-              disabled={!file || !adminKey.trim() || isUploading}
+              disabled={
+                !file ||
+                isUploading ||
+                (visibility === 'restricted' &&
+                  !allowedRoles.trim() &&
+                  !allowedDepartments.trim())
+              }
               className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-linear-to-r from-emerald-500 to-green-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-emerald-950/40 transition hover:from-emerald-400 hover:to-green-500 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {isUploading ? (
