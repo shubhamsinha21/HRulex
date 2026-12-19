@@ -253,3 +253,76 @@ Question: {state['question']}
             f"Query rewrite → {rewritten}",
         ),
     }
+
+
+def generate_from_kb(state: AgentState):
+    """Generate an HR answer using only private knowledge base evidence."""
+    context = "\n\n".join(
+        f"[Source: {d.metadata.get('source', 'unknown')}]\n{d.page_content}"
+        for d in state["kb_docs"]
+    )
+
+    answer = llm().invoke(f"""
+You are an enterprise HR policy and employee support copilot.
+
+Answer ONLY from the private company HR KB below.
+Be concise, practical, respectful, and policy-grounded.
+If steps are present, present them clearly.
+Do not invent policy details.
+Mention that the answer is based on the company's private knowledge base.
+
+Question: {state['question']}
+
+Private KB:
+{context}
+""").content
+
+    citations = []
+    seen = set()
+
+    for d in state["kb_docs"]:
+        src = d.metadata.get("source", "Private KB")
+
+        if src not in seen:
+            seen.add(src)
+            citations.append({
+                "title": src.split("/")[-1],
+                "url": "",
+                "type": "private_kb",
+            })
+
+    return {
+        "answer": answer,
+        "source_used": "private_kb",
+        "citations": citations,
+        "trace": add_trace(
+            state,
+            "Answer generation → PRIVATE KB",
+        ),
+    }
+
+
+def generate_from_web(state: AgentState):
+    """Generate an answer using external public web evidence."""
+    answer = llm().invoke(f"""
+You are an enterprise HR policy and employee support copilot.
+
+The private company HR KB was insufficient.
+
+Answer ONLY from the web evidence below.
+Clearly say this is external public information and may require HR validation before being treated as company policy or employment guidance.
+
+Question: {state['question']}
+
+Web evidence:
+{state['web_results']}
+""").content
+
+    return {
+        "answer": answer,
+        "source_used": "web_search",
+        "trace": add_trace(
+            state,
+            "Answer generation → WEB SEARCH",
+        ),
+    }
