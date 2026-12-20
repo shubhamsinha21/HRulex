@@ -47,7 +47,20 @@ class Settings(BaseSettings):
     # Frontend CORS
     cors_origins: list[str] = ["http://localhost:5173"]
 
-    # Storage
+    # # Storage
+    # audit_db_path: str = str(BASE_DIR / "data" / "audit.db")
+    # upload_dir: str = str(BASE_DIR / "uploads")
+    # sample_kb_dir: str = str(BASE_DIR / "data" / "sample_kb")
+    
+    # Document storage
+    storage_backend: str = "local"
+    spaces_region: str = ""
+    spaces_bucket: str = ""
+    spaces_endpoint: str = ""
+    spaces_access_key: str = ""
+    spaces_secret_key: str = ""
+
+    # Local paths
     audit_db_path: str = str(BASE_DIR / "data" / "audit.db")
     upload_dir: str = str(BASE_DIR / "uploads")
     sample_kb_dir: str = str(BASE_DIR / "data" / "sample_kb")
