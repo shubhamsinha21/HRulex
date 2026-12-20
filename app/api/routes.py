@@ -24,6 +24,8 @@ from app.rag.workflow import ask
 from app.services.ingestion import SUPPORTED, ingest_document
 from app.services.audit import write_audit
 
+from app.services.storage import store_upload, cleanup_temp_file
+
 
 router = APIRouter(prefix="/api")
 
@@ -290,15 +292,17 @@ async def ingest(
             detail="File size exceeds the 10 MB upload limit.",
         )
 
-    upload_dir = Path(settings.upload_dir)
-    upload_dir.mkdir(parents=True, exist_ok=True)
-
     stored_filename = f"{uuid.uuid4().hex}{suffix}"
-    file_path = upload_dir / stored_filename
     storage_key = f"uploads/{stored_filename}"
 
+    file_path = None
+
     try:
-        file_path.write_bytes(contents)
+        file_path = store_upload(
+            contents=contents,
+            storage_key=storage_key,
+            content_type=file.content_type or "application/octet-stream",
+        )
 
         document = ingest_document(
             db=db,
@@ -331,4 +335,6 @@ async def ingest(
         ) from exc
 
     finally:
+        if file_path is not None:
+            cleanup_temp_file(file_path)
         await file.close()
