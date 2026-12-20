@@ -92,7 +92,25 @@ The system is designed to avoid inventing company policies when supporting evide
 
 ---
 
-## 3. Agentic RAG Workflow
+## 3. UI Showcase
+
+The following screenshots will showcase the application running locally.
+
+### Employee Chat Interface
+
+![HRULEX Employee Chat](docs/images/employee-chat.png)
+
+### HR Admin Interface
+
+![HRULEX HR Admin](docs/images/hr-admin.png)
+
+### Agent Execution Trace
+
+![HRULEX Agent Trace](docs/images/agent-trace.png)
+
+*Add the actual screenshots to `docs/images/` using the filenames above.*
+
+## 4. Agentic RAG Workflow
 
 HRULEX uses LangGraph to coordinate question routing, retrieval, evidence evaluation, and answer generation.
 
@@ -164,7 +182,7 @@ For example, an employee can ask a follow-up about an earlier leave-policy respo
 
 ---
 
-## 4. Technology Stack
+## 5. Technology Stack
 
 | Layer | Technology | Purpose |
 |---|---|---|
@@ -190,7 +208,7 @@ For example, an employee can ask a follow-up about an earlier leave-policy respo
 
 ---
 
-## 5. Key Features
+## 6. Key Features
 
 ### Employee Experience
 - Secure employee login and logout.
@@ -224,7 +242,7 @@ For example, an employee can ask a follow-up about an earlier leave-policy respo
 
 ---
 
-## 6. Project Structure
+## 7. Project Structure
 
 The following is the cleaned source structure based on the current repository. Generated files, dependencies, build output, caches, and runtime uploads are excluded.
 
@@ -336,7 +354,7 @@ HRULEX/
 
 ---
 
-## 7. Running HRULEX Locally
+## 8. Running HRULEX Locally
 
 The primary project walkthrough and demonstration use the local development environment.
 
@@ -495,7 +513,7 @@ The HR Admin can invite employees, and employees can register through the invita
 
 ---
 
-## 8. Infrastructure Setup & Deployment
+## 9. Infrastructure Setup & Deployment
 
 HRULEX was configured using separate infrastructure services for application hosting, database persistence, document storage, vector retrieval, model inference, and external search.
 
@@ -510,7 +528,7 @@ The deployment architecture uses:
 | Groq | LLM inference |
 | Tavily | Public web search |
 
-### 8.1 Supabase — PostgreSQL and Document Storage
+### 9.1 Supabase — PostgreSQL and Document Storage
 
 Supabase provides the relational database and S3-compatible storage used by the application.
 
@@ -582,7 +600,7 @@ This creates the required application tables in Supabase PostgreSQL.
 
 ---
 
-### 8.2 Render — Backend Deployment
+### 9.2 Render — Backend Deployment
 
 Render hosts the FastAPI backend using the repository's Dockerfile.
 
@@ -680,7 +698,7 @@ This creates the initial HR Admin account in the application database.
 
 ---
 
-### 8.3 Cloudflare Workers — Frontend Deployment
+### 9.3 Cloudflare Workers — Frontend Deployment
 
 The React/Vite frontend is deployed as static assets through Cloudflare Workers.
 
@@ -771,7 +789,7 @@ This allows browser requests from the frontend origin.
 
 ---
 
-### 8.4 Pinecone — Vector Database Setup
+### 9.4 Pinecone — Vector Database Setup
 
 Pinecone stores the embedded HR documents used for semantic retrieval.
 
@@ -807,7 +825,7 @@ The ingestion process creates embeddings using `all-MiniLM-L6-v2` and stores the
 
 ---
 
-### 8.5 Groq — LLM Inference Setup
+### 9.5 Groq — LLM Inference Setup
 
 Groq provides the language model inference used by the agent workflow.
 
@@ -824,7 +842,7 @@ The backend uses LangChain's `ChatGroq` integration for model inference.
 
 ---
 
-### 8.6 Tavily — External Search Setup
+### 9.6 Tavily — External Search Setup
 
 Tavily provides external search capabilities for public-information questions.
 
@@ -837,26 +855,6 @@ TAVILY_API_KEY=your_tavily_api_key
 ```
 
 The key is used by the LangGraph workflow when a question is classified for public-information search.
-
----
-
-## 9. UI Showcase
-
-The following screenshots will showcase the application running locally.
-
-### Employee Chat Interface
-
-![HRULEX Employee Chat](docs/images/employee-chat.png)
-
-### HR Admin Interface
-
-![HRULEX HR Admin](docs/images/hr-admin.png)
-
-### Agent Execution Trace
-
-![HRULEX Agent Trace](docs/images/agent-trace.png)
-
-*Add the actual screenshots to `docs/images/` using the filenames above.*
 
 ---
 
