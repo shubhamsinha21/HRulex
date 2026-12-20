@@ -1,6 +1,9 @@
+
 /** Handles authenticated communication with the HRULEX backend.
  * Supports authentication, chat history, and document uploads.
  */
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 
 async function handleResponse(response) {
   const data = await response.json()
@@ -13,7 +16,7 @@ async function handleResponse(response) {
 }
 
 export async function login(email, password) {
-  const response = await fetch('/api/auth/login', {
+  const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
@@ -24,7 +27,7 @@ export async function login(email, password) {
 }
 
 export async function getCurrentUser() {
-  const response = await fetch('/api/auth/me', {
+  const response = await fetch(`${API_BASE_URL}/api/auth/me`, {
     method: 'GET',
     credentials: 'include',
   })
@@ -33,7 +36,7 @@ export async function getCurrentUser() {
 }
 
 export async function logout() {
-  const response = await fetch('/api/auth/logout', {
+  const response = await fetch(`${API_BASE_URL}/api/auth/logout`, {
     method: 'POST',
     credentials: 'include',
   })
@@ -42,7 +45,7 @@ export async function logout() {
 }
 
 export async function sendChatMessage(question, sessionId = null) {
-  const response = await fetch('/api/chat', {
+  const response = await fetch(`${API_BASE_URL}/api/chat`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
@@ -53,7 +56,7 @@ export async function sendChatMessage(question, sessionId = null) {
 }
 
 export async function getChatSessions() {
-  const response = await fetch('/api/chat/sessions', {
+  const response = await fetch(`${API_BASE_URL}/api/chat/sessions`, {
     method: 'GET',
     credentials: 'include',
   })
@@ -62,7 +65,7 @@ export async function getChatSessions() {
 }
 
 export async function getChatSession(sessionId) {
-  const response = await fetch(`/api/chat/sessions/${sessionId}`, {
+  const response = await fetch(`${API_BASE_URL}/api/chat/sessions/${sessionId}`, {
     method: 'GET',
     credentials: 'include',
   })
@@ -89,7 +92,7 @@ export async function uploadHRDocument(file, options = {}) {
     }
   }
 
-  const response = await fetch('/api/ingest', {
+  const response = await fetch(`${API_BASE_URL}/api/ingest`, {
     method: 'POST',
     credentials: 'include',
     body: formData,
