@@ -1,4 +1,3 @@
-
 from functools import lru_cache
 from pathlib import Path
 
@@ -8,6 +7,10 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
+    """Centralize application configuration.
+    Environment variables override defaults for deployment.
+    """
+
     app_name: str = "HRulex - HR Policy Agentic RAG Copilot"
     app_env: str = "development"
 
@@ -32,16 +35,19 @@ class Settings(BaseSettings):
     top_k: int = 4
     max_retries: int = 2
 
-    # Temporary: retained until authentication migration
+    # Legacy setting
     admin_api_key: str = "change-in-prod"
-    
+
     # Authentication
     session_cookie_name: str = "hrulex_session"
-    session_max_age: int = 60 * 60 * 24 * 7  # 7 days
+    session_max_age: int = 60 * 60 * 24 * 7
     session_cookie_secure: bool = False
     session_cookie_samesite: str = "lax"
 
-    # Existing local paths
+    # Frontend CORS
+    cors_origins: list[str] = ["http://localhost:5173"]
+
+    # Storage
     audit_db_path: str = str(BASE_DIR / "data" / "audit.db")
     upload_dir: str = str(BASE_DIR / "uploads")
     sample_kb_dir: str = str(BASE_DIR / "data" / "sample_kb")
