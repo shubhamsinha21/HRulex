@@ -1,267 +1,275 @@
 # HRULEX — Agentic HR Policy & Employee Support Assistant
 
-An end-to-end Forward Deployed Engineering (FDE) project that transforms enterprise HR documentation into an intelligent employee-support system using Agentic RAG, LangGraph, Groq, Pinecone, Tavily, and FastAPI.
+HRULEX is an end-to-end Forward Deployed Engineering (FDE) portfolio project that demonstrates how an enterprise HR support workflow can be engineered using Agentic RAG, LangGraph, FastAPI, and modern web technologies.
 
-HRULEX helps employees find reliable answers from internal company policies first, intelligently falls back to external information when necessary, and uses evidence evaluation to reduce unsupported responses.
+Built around a fictional organization, **NovaRetail Technologies**, HRULEX allows employees to interact with internal HR documentation through a conversational interface, while enforcing role-based and department-based document access.
+
+The system also supports public-information queries through external web search, keeping internal company knowledge separate from public sources.
 
 ---
 
 ## 1. The Business Problem
 
-### Customer
+### Customer Context
 
-**NovaRetail** — a fictional retail organization with approximately 3,000 employees.
+**NovaRetail Technologies** is a fictional organization with approximately 3,000 employees.
 
-### The Challenge
+Its HR team manages documentation covering:
 
-HR teams manage a large collection of internal documents, including:
-
-- Employee leave and attendance policies
+- Leave and attendance policies
 - Remote-work guidelines
-- Payroll and compensation information
-- Employee benefits
+- Payroll and employee benefits
 - Onboarding procedures
-- Workplace conduct policies
-- HR operations and support runbooks
+- Workplace conduct
+- HR operations and support procedures
 
-Despite having these documents, employees frequently contact HR for answers to repetitive questions.
+Employees often contact HR for repetitive questions whose answers already exist in company documentation.
 
-Traditional keyword search often returns irrelevant documents, while generic AI chatbots can produce answers that are inaccurate or unsupported by company policies.
-
-Another challenge arises when employees ask about current public information that may not exist in the internal knowledge base.
+Traditional keyword search can make relevant information difficult to find, while generic AI chatbots may generate answers that are not supported by official company policies.
 
 ### The Solution
 
-HRULEX introduces an Agentic RAG workflow that:
+HRULEX provides an internal HR support assistant that:
 
-1. Understands and routes incoming employee questions.
-2. Retrieves relevant information from the private HR knowledge base.
-3. Evaluates whether retrieved evidence is sufficient.
-4. Uses external web search only when internal evidence is insufficient.
-5. Grades external evidence before generating an answer.
-6. Rewrites ambiguous or unsuccessful queries and retries retrieval.
-7. Generates answers grounded in available evidence.
-8. Exposes the agent's decision path for transparency and debugging.
+1. Retrieves relevant information from private HR documents.
+2. Enforces access permissions based on employee roles and departments.
+3. Evaluates retrieved evidence before generating an answer.
+4. Uses external web search for public-information questions.
+5. Returns source-backed responses and execution traces.
+6. Maintains conversation context across chat sessions.
+7. Allows HR Admins to upload and ingest additional documents.
 
-The objective is to make HR information easier to access while reducing unsupported answers and unnecessary HR support requests.
+The system is designed to avoid inventing company policies when supporting evidence is unavailable.
 
 ---
 
-## 2. Why This Is an FDE Project
+## 2. System Architecture
 
-Building an LLM-powered chatbot is only one part of solving an enterprise problem.
+![HRULEX System Architecture](docs/Architecture.png)
 
-This project follows a broader Forward Deployed Engineering approach: understanding a business problem, designing a solution, integrating enterprise knowledge, building an agentic workflow, developing an API and user interface, and making the solution usable.
-
-**Engineering lifecycle:**
+### Application Architecture
 
 ```text
-Business Problem Discovery
-          ↓
-Requirements & Solution Design
-          ↓
-Enterprise Knowledge Integration
-          ↓
-Agentic RAG Development
-          ↓
-API & Backend Engineering
-          ↓
-Frontend Development
-          ↓
-Testing & Auditability
-          ↓
-Deployment & Iteration
+                 Employee / HR Admin
+                         |
+                         v
+                  React Frontend
+                         |
+                         v
+                    FastAPI
+                         |
+              Authentication & RBAC
+                         |
+                         v
+                 LangGraph Workflow
+                         |
+                   Question Routing
+                         |
+             +-----------+-----------+
+             |                       |
+        Internal HR Query       Public Query
+             |                       |
+             v                       v
+       Pinecone Retrieval       Tavily Search
+             |                       |
+             v                       v
+       Access Filtering         Web Evidence
+             |                   Evaluation
+             v                       |
+       Evidence Evaluation          |
+             |                       |
+             v                       v
+        Groq Generation        Groq Generation
+             |                       |
+             +-----------+-----------+
+                         |
+                         v
+                  Final Response
+                         |
+                         v
+                React Chat Interface
 ```
 
 ---
 
-## 3. System Architecture
+## 3. Agentic RAG Workflow
 
-![HRULEX System Architecture](docs/architecture.png)
+HRULEX uses LangGraph to coordinate question routing, retrieval, evidence evaluation, and answer generation.
 
-### High-Level Architecture
+### Internal HR Questions
 
 ```text
-             Employee / HR User
-                     |
-                     v
-          HTML / CSS / JavaScript
-                     |
-                     v
-                 FastAPI
-                     |
-                     v
-           LangGraph Controller
-                     |
-              Question Routing
-                     |
-                     v
-           Private HR Knowledge Base
-                     |
-                  Pinecone
-                     |
-              Evidence Grading
-                     |
-             +-------+-------+
-             |               |
-           GOOD             WEAK
-             |               |
-             v               v
-       Groq LLM          Tavily Search
-             |               |
-             |          Evidence Grading
-             |               |
-             |          +----+----+
-             |          |         |
-             |        GOOD       WEAK
-             |          |         |
-             |          v         v
-             |      Groq LLM   Query Rewrite
-             |                    |
-             |                    v
-             |              Retry Retrieval
-             |                    |
-             +---------+----------+
-                       |
-                       v
-                Grounded Answer
-                       |
-                       v
-                 Employee UI
+Employee Question
+       |
+       v
+Question Routing
+       |
+       v
+Private HR Knowledge Base
+       |
+       v
+Pinecone Retrieval
+       |
+       v
+Role & Department Filtering
+       |
+       v
+Evidence Evaluation
+       |
+   +---+---+
+   |       |
+  GOOD    WEAK
+   |       |
+   v       v
+ Groq    Insufficient
+ Answer  Evidence Response
 ```
+
+Internal HR questions are answered using the company's private knowledge base.
+
+If the retrieved evidence is insufficient, HRULEX returns an insufficient-evidence response instead of searching the public web for internal company policies.
+
+### Public-Information Questions
+
+```text
+Public Information Question
+           |
+           v
+      Question Router
+           |
+           v
+       Tavily Search
+           |
+           v
+    Web Evidence Evaluation
+           |
+       +---+---+
+       |       |
+      GOOD    WEAK
+       |       |
+       v       v
+    Groq     Insufficient
+    Answer   Evidence Response
+```
+
+Public-information questions, such as current regulatory information or public developments, can use Tavily.
+
+This separation helps prevent external information from being mistaken for official company policy.
+
+### Conversation Context
+
+HRULEX also maintains conversation history and uses previous messages to understand follow-up questions.
+
+For example, an employee can ask a follow-up about an earlier leave-policy response without repeating the complete question.
 
 ---
 
-## 4. Agentic RAG Workflow
-
-Unlike a conventional RAG pipeline, HRULEX uses LangGraph to make conditional decisions throughout the retrieval and generation process.
-
-### Workflow
-
-**Step 1 — Question Routing**
-
-The system identifies whether the incoming message is a greeting/simple interaction or an HR-related question.
-
-Simple interactions can be answered directly without unnecessary retrieval.
-
-**Step 2 — Private Knowledge Retrieval**
-
-For HR questions, the system searches the company's private Pinecone knowledge base.
-
-**Step 3 — Private Evidence Grading**
-
-The retrieved documents are evaluated for relevance and usefulness.
-
-- GOOD: Sufficient evidence is available to generate an answer from internal HR documents.
-- WEAK: Internal evidence is insufficient, so the workflow moves to external search.
-
-**Step 4 — External Web Search**
-
-Tavily is invoked only when the private knowledge base cannot sufficiently answer the question.
-
-This prevents unnecessary external searches when company policies already contain the required information.
-
-**Step 5 — Web Evidence Grading**
-
-Retrieved web results are evaluated before answer generation.
-
-Relevant external evidence can be used to generate an answer, clearly identified as external information requiring HR validation.
-
-**Step 6 — Query Rewriting**
-
-When evidence remains insufficient, the agent rewrites the original question and retries private knowledge retrieval.
-
-**Step 7 — Final Answer**
-
-The workflow generates a grounded answer when sufficient evidence exists. Otherwise, it returns an insufficient-evidence response rather than inventing policy details.
-
-### Workflow Visualization
-
-```text
-                Employee Question
-                       |
-                       v
-                 Question Router
-                       |
-              +--------+--------+
-              |                 |
-           Simple             HR Query
-              |                 |
-              v                 v
-         Direct Answer    Private KB Retrieval
-                                |
-                                v
-                         Grade KB Evidence
-                                |
-                       +--------+--------+
-                       |                 |
-                      GOOD              WEAK
-                       |                 |
-                       v                 v
-                 Private Answer    Tavily Search
-                                         |
-                                         v
-                                  Grade Web Evidence
-                                         |
-                                  +------+------+
-                                  |             |
-                                 GOOD          WEAK
-                                  |             |
-                                  v             v
-                             Web Answer    Rewrite Query
-                                                |
-                                                v
-                                         Retry Private KB
-                                                |
-                                                v
-                                         Retry Limit Check
-                                                |
-                                                v
-                                      Answer / Insufficient
-```
-
----
-
-## 5. Technology Stack
+## 4. Technology Stack
 
 | Layer | Technology | Purpose |
 |---|---|---|
-| Agent orchestration | LangGraph | Stateful workflows and conditional routing |
-| LLM inference | Groq | Question routing, grading, rewriting and generation |
-| Embeddings | Hugging Face Sentence Transformers | Semantic text embeddings |
-| Embedding model | all-MiniLM-L6-v2 | Text vector generation |
-| Vector database | Pinecone | Private HR knowledge storage and retrieval |
-| External search | Tavily | Conditional web-search fallback |
+| Frontend | React 19, Vite | Employee and HR Admin interface |
+| Styling | Tailwind CSS 4 | UI styling |
 | Backend | FastAPI | REST API and application services |
-| Frontend | HTML, CSS, JavaScript | Employee-facing interface |
-| Audit logging | SQLite | Workflow and decision-path logging |
-| Deployment | Docker | Containerized application packaging |
+| Agent orchestration | LangGraph | Stateful workflow and conditional routing |
+| LLM inference | Groq | Routing, evidence evaluation and response generation |
+| LLM model | `openai/gpt-oss-120b` | Language model served through Groq |
+| Embeddings | Hugging Face | Semantic text embeddings |
+| Embedding model | `sentence-transformers/all-MiniLM-L6-v2` | 384-dimensional embeddings |
+| Vector database | Pinecone | HR document retrieval |
+| External search | Tavily | Public-information search |
+| Relational database | PostgreSQL | Users, sessions, chat and document metadata |
+| ORM and migrations | SQLAlchemy, Alembic | Database operations and schema migrations |
+| Authentication | Session cookies, Argon2 | Authentication and password hashing |
+| Document storage | Local Storage, Supabase S3 | Uploaded document storage |
+| Audit logging | SQLite | Application audit events |
+| Containerization | Docker, Docker Compose | Backend and database environment |
+| Package management | uv, npm | Python and frontend dependencies |
 
-**Important:** HRULEX uses Groq for LLM inference and Hugging Face for embeddings. OpenAI APIs and OpenAI embedding models are not part of this implementation.
+**LLM and embedding distinction:** Groq is used for LLM inference. Hugging Face Sentence Transformers generates embeddings. HRULEX does not use the OpenAI API.
+
+---
+
+## 5. Key Features
+
+### Employee Experience
+- Secure employee login and logout.
+- Conversational HR support.
+- Context-aware follow-up questions.
+- Chat session history.
+- Source-backed answers.
+- Clear insufficient-evidence responses.
+
+### HR Admin Capabilities
+- HR Admin authentication.
+- Invitation-based employee registration.
+- HR document upload and ingestion.
+- Document visibility configuration.
+- Role- and department-based access restrictions.
+
+### Agent Workflow
+- Conditional question routing.
+- Private knowledge retrieval.
+- Public web search.
+- Evidence evaluation.
+- Query rewriting and retrieval retries where configured.
+- Workflow execution trace.
+
+### Access Control
+- Employee and HR Admin roles.
+- Department-level document filtering.
+- Restricted document visibility.
+- Session ownership validation.
+- Admin-only document ingestion.
 
 ---
 
 ## 6. Project Structure
 
+The following is the cleaned source structure based on the current repository. Generated files, dependencies, build output, caches, and runtime uploads are excluded.
+
 ```text
 HRULEX/
 │
+├── alembic/
+│   ├── versions/
+│   │   └── 6546476c4209_create_initial_hrulex_database_tables.py
+│   ├── env.py
+│   └── script.py.mako
+│
 ├── app/
 │   ├── api/
+│   │   ├── auth.py
+│   │   ├── dependencies.py
 │   │   └── routes.py
 │   │
 │   ├── core/
 │   │   ├── config.py
+│   │   ├── database.py
 │   │   └── logging.py
+│   │
+│   ├── models/
+│   │   ├── audit.py
+│   │   ├── base.py
+│   │   ├── chat.py
+│   │   ├── document.py
+│   │   ├── invitation.py
+│   │   ├── session.py
+│   │   └── user.py
 │   │
 │   ├── rag/
 │   │   ├── state.py
 │   │   ├── vectorstore.py
 │   │   └── workflow.py
 │   │
+│   ├── schemas/
+│   │   └── auth.py
+│   │
 │   ├── services/
 │   │   ├── audit.py
-│   │   └── ingestion.py
+│   │   ├── ingestion.py
+│   │   ├── security.py
+│   │   └── storage.py
 │   │
 │   └── main.py
 │
@@ -271,36 +279,75 @@ HRULEX/
 │       └── hr_operations_runbook.md
 │
 ├── docs/
-│   ├── architecture.png
-│   └── images/
+│   ├── Architecture.png
+│   └── Enterprise_HR_Agentic_RAG_Problem_Statement_DigitalOcean.pdf
 │
-├── static/
-│   ├── css/
-│   │   └── style.css
-│   └── js/
-│       └── app.js
+├── frontend/
+│   ├── public/
+│   │   ├── favicon.svg
+│   │   └── icons.svg
+│   │
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── AgentTrace.jsx
+│   │   │   ├── ChatInput.jsx
+│   │   │   ├── ChatMessage.jsx
+│   │   │   ├── ChatWindow.jsx
+│   │   │   ├── Login.jsx
+│   │   │   ├── Sidebar.jsx
+│   │   │   └── UploadModal.jsx
+│   │   │
+│   │   ├── services/
+│   │   │   └── api.js
+│   │   │
+│   │   ├── App.css
+│   │   ├── App.jsx
+│   │   ├── index.css
+│   │   └── main.jsx
+│   │
+│   ├── eslint.config.js
+│   ├── index.html
+│   ├── package.json
+│   └── vite.config.js
 │
-├── templates/
-│   └── index.html
+├── scripts/
+│   └── create_admin.py
 │
-├── uploads/
+├── tests/
+│   ├── config_test.py
+│   ├── conftest.py
+│   ├── ingestion_test.py
+│   ├── test_auth.py
+│   ├── test_chat.py
+│   └── test_document_acl.py
 │
-├── .env.example
-├── .gitignore
 ├── Dockerfile
+├── docker-compose.yml
+├── alembic.ini
 ├── ingest_sample_kb.py
-├── requirements.txt
+├── main.py
 ├── run.py
+├── pyproject.toml
+├── requirements.txt
+├── uv.lock
+├── LICENSE
 └── README.md
 ```
 
 ---
 
-## 7. Getting Started
+## 7. Running HRULEX Locally
+
+The primary project walkthrough and demonstration use the local development environment.
 
 ### Prerequisites
 
-- Python 3.10+
+Install the following:
+
+- Python 3.13+
+- uv
+- Node.js and npm
+- Docker Desktop
 - Groq API key
 - Pinecone API key
 - Tavily API key
@@ -308,223 +355,568 @@ HRULEX/
 ### Step 1 — Clone the Repository
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/hrulex-agentic-rag.git
+git clone https://github.com/shubhamsinha21/yt.git
 
-cd hrulex-agentic-rag
+cd yt
 ```
 
-### Step 2 — Create a Virtual Environment
+### Step 2 — Configure Environment Variables
+
+Create a local environment file:
 
 ```bash
-python -m venv venv
+cp .env.example .env
 ```
 
-Activate it:
+Configure your API keys and local development settings.
 
-**macOS / Linux**
-
-```bash
-source venv/bin/activate
-```
-
-**Windows**
-
-```bash
-venv\Scripts\activate
-```
-
-### Step 3 — Install Dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-### Step 4 — Configure Environment Variables
-
-Create a `.env` file using `.env.example`.
+The following are the important local settings:
 
 ```env
+# Application
+APP_ENV=development
+
 # Groq
 GROQ_API_KEY=your_groq_api_key
-GROQ_MODEL=your_groq_model
-
-# Hugging Face Embeddings
-EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
-
-# Pinecone
-PINECONE_API_KEY=your_pinecone_api_key
-PINECONE_INDEX_NAME=hrulex-kb
-PINECONE_NAMESPACE=company-hr-kb
+GROQ_MODEL=openai/gpt-oss-120b
 
 # Tavily
 TAVILY_API_KEY=your_tavily_api_key
 
-# Application
-APP_ENV=development
-ADMIN_API_KEY=change-me-before-use
+# Pinecone
+PINECONE_API_KEY=your_pinecone_api_key
+PINECONE_INDEX_NAME=hrulex-kb
+PINECONE_NAMESPACE=company-hr-kb-acl-v1
+
+# Embeddings
+EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+
+# Local PostgreSQL
+DATABASE_URL=postgresql+psycopg://hrulex_user:local_dev_password@localhost:5432/hrulex
+
+# Local document storage
+STORAGE_BACKEND=local
+
+# Local frontend origin
+CORS_ORIGINS=["http://localhost:5173"]
+
+# Local session cookie settings
+SESSION_COOKIE_SECURE=false
+SESSION_COOKIE_SAMESITE=lax
 ```
 
-Use the model identifier supported by your Groq account and application configuration.
+Keep your actual API credentials in `.env`. Never commit this file to GitHub.
 
-### Step 5 — Ingest Sample HR Documents
+### Step 3 — Start PostgreSQL
+
+From the project root:
 
 ```bash
-python ingest_sample_kb.py
+docker compose up -d postgres
 ```
 
-This loads the sample HR knowledge documents, generates embeddings and indexes them in Pinecone.
-
-### Step 6 — Run the Application
+Check the running container:
 
 ```bash
-python run.py
+docker compose ps
 ```
 
-Open the application:
+### Step 4 — Install Backend Dependencies
+
+```bash
+uv sync
+```
+
+### Step 5 — Apply Database Migrations
+
+```bash
+uv run alembic upgrade head
+```
+
+This creates the required application tables in PostgreSQL.
+
+### Step 6 — Create the Initial HR Admin
+
+```bash
+uv run python scripts/create_admin.py
+```
+
+Enter the administrator details when prompted.
+
+### Step 7 — Ingest Sample HR Documents
+
+```bash
+uv run python ingest_sample_kb.py
+```
+
+This loads the sample HR handbook and HR operations runbook into Pinecone.
+
+**Pinecone requirement:** Create the `hrulex-kb` index with a dimension of `384` to match the configured embedding model.
+
+### Step 8 — Start the Backend
+
+```bash
+uv run python run.py
+```
+
+The FastAPI backend runs at:
 
 ```text
 http://127.0.0.1:8080
 ```
 
-FastAPI documentation:
+API documentation:
 
 ```text
 http://127.0.0.1:8080/docs
 ```
 
+### Step 9 — Start the Frontend
+
+Open a second terminal:
+
+```bash
+cd frontend
+
+npm install
+
+npm run dev
+```
+
+The React application runs at:
+
+```text
+http://localhost:5173
+```
+
+Log in using the HR Admin account created earlier.
+
+The HR Admin can invite employees, and employees can register through the invitation flow.
+
 ---
 
-## 8. Demo Scenarios
+## 8. Infrastructure Setup & Deployment
 
-The following scenarios demonstrate the agent's decision-making capabilities.
+HRULEX was configured using separate infrastructure services for application hosting, database persistence, document storage, vector retrieval, model inference, and external search.
 
-### Scenario 1 — Private Knowledge Base Success
+The deployment architecture uses:
 
-**Question:**
+| Service | Responsibility |
+|---|---|
+| Supabase | PostgreSQL database and S3-compatible document storage |
+| Render | FastAPI backend hosting |
+| Cloudflare Workers | React frontend hosting |
+| Pinecone | Vector database |
+| Groq | LLM inference |
+| Tavily | Public web search |
 
-"How many annual leave days do employees receive?"
+### 8.1 Supabase — PostgreSQL and Document Storage
 
-**Expected workflow:**
+Supabase provides the relational database and S3-compatible storage used by the application.
 
-```text
-Question Router
-      ↓
-Private KB Retrieval
-      ↓
-Evidence Grading → GOOD
-      ↓
-Groq Answer Generation
-      ↓
-Grounded HR Response
+**A. Create the Supabase project**
+
+1. Sign in to Supabase.
+2. Create a new project.
+3. Select the project region.
+4. Set and securely store the database password.
+5. Wait for the database to finish provisioning.
+
+**B. Get the PostgreSQL connection string**
+
+1. Open the Supabase project.
+2. Navigate to **Connect**.
+3. Select **Session Pooler**.
+4. Copy the PostgreSQL connection string.
+5. Replace the password placeholder with your database password.
+
+The application uses the SQLAlchemy-compatible format:
+
+```env
+DATABASE_URL=postgresql+psycopg://postgres.<PROJECT_REF>:<URL_ENCODED_PASSWORD>@<POOLER_HOST>:5432/postgres?sslmode=require
 ```
 
-The system should answer using internal HR policy without invoking Tavily.
+URL-encode special characters in the password before inserting it into the connection string.
 
-### Scenario 2 — Internal Company Policy
+**C. Create the document storage bucket**
 
-**Question:**
-
-"How many days per week can I work remotely?"
-
-**Expected result:**
-
-The agent retrieves the relevant remote-work policy and generates an answer based on internal company documentation.
-
-### Scenario 3 — External Information Fallback
-
-**Question:**
-
-"What are the latest public holiday rules in Bangladesh?"
-
-**Expected workflow:**
+1. Open **Storage** in the Supabase dashboard.
+2. Create a bucket named:
 
 ```text
-Question Router
-      ↓
-Private KB Retrieval
-      ↓
-Evidence Grading → WEAK
-      ↓
-Tavily Web Search
-      ↓
-Web Evidence Grading → GOOD
-      ↓
-Groq Answer Generation
-      ↓
-External Information + HR Validation Notice
+hrulex-documents
 ```
 
-The system uses external information when private company documentation is insufficient and clearly distinguishes it from official company policy.
+3. Keep the bucket private.
+4. Open the S3 access keys section.
+5. Generate the S3 access credentials.
+6. Store the access key and secret securely.
 
-### Scenario 4 — Query Rewriting
+**D. Configure S3-compatible storage**
 
-**Question:**
+Use the Supabase S3 endpoint and region:
 
-"What happens if mine is wrong?"
+```env
+STORAGE_BACKEND=s3
 
-**Expected behavior:**
+S3_REGION=eu-west-1
+S3_BUCKET=hrulex-documents
 
-The question is ambiguous. The agent can rewrite it, retry private retrieval and evaluate the available evidence.
+S3_ENDPOINT=https://<PROJECT_REF>.storage.supabase.co/storage/v1/s3
 
-If sufficient evidence cannot be found within the configured retry limit, the system returns an insufficient-evidence response.
+S3_ACCESS_KEY_ID=your_s3_access_key
+S3_SECRET_ACCESS_KEY=your_s3_secret_key
+```
+
+The endpoint format above is for the project's Supabase S3-compatible storage interface.
+
+**E. Apply database migrations**
+
+With the production database connection configured:
+
+```bash
+uv run alembic upgrade head
+```
+
+This creates the required application tables in Supabase PostgreSQL.
+
+---
+
+### 8.2 Render — Backend Deployment
+
+Render hosts the FastAPI backend using the repository's Dockerfile.
+
+**A. Create the backend service**
+
+1. Sign in to Render.
+2. Select **New → Web Service**.
+3. Connect the GitHub repository.
+4. Select the `main` branch.
+5. Configure the service:
+
+| Setting | Value |
+|---|---|
+| Service name | `hrulex-api` |
+| Runtime | Docker |
+| Branch | `main` |
+| Dockerfile path | `./Dockerfile` |
+| Build command | Leave blank |
+| Start command | Leave blank |
+
+The Dockerfile defines the application startup command.
+
+**B. Configure environment variables**
+
+Add the following variables in the Render service's Environment section.
+
+```env
+APP_ENV=production
+
+# Groq
+GROQ_API_KEY=your_groq_api_key
+GROQ_MODEL=openai/gpt-oss-120b
+
+# Tavily
+TAVILY_API_KEY=your_tavily_api_key
+
+# Pinecone
+PINECONE_API_KEY=your_pinecone_api_key
+PINECONE_INDEX_NAME=hrulex-kb
+PINECONE_NAMESPACE=company-hr-kb-acl-v1
+
+# Embeddings
+EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+
+# Supabase PostgreSQL
+DATABASE_URL=postgresql+psycopg://postgres.<PROJECT_REF>:<URL_ENCODED_PASSWORD>@<POOLER_HOST>:5432/postgres?sslmode=require
+
+# Supabase S3 Storage
+STORAGE_BACKEND=s3
+S3_REGION=eu-west-1
+S3_BUCKET=hrulex-documents
+S3_ENDPOINT=https://<PROJECT_REF>.storage.supabase.co/storage/v1/s3
+S3_ACCESS_KEY_ID=your_s3_access_key
+S3_SECRET_ACCESS_KEY=your_s3_secret_key
+
+# Session
+SESSION_COOKIE_NAME=hrulex_session
+SESSION_MAX_AGE=604800
+SESSION_COOKIE_SECURE=true
+SESSION_COOKIE_SAMESITE=none
+
+# Observability
+LANGSMITH_TRACING=false
+```
+
+Configure `CORS_ORIGINS` after creating the frontend Worker:
+
+```env
+CORS_ORIGINS=["<YOUR_CLOUDFLARE_WORKER_ORIGIN>"]
+```
+
+Use the actual frontend origin in the Render environment. Do not include a trailing slash.
+
+Add secret values through Render's Environment dashboard rather than committing them to the repository.
+
+**C. Deploy the backend**
+
+1. Save the environment variables.
+2. Trigger deployment.
+3. Render builds the application using `Dockerfile`.
+4. Wait for the deployment to complete.
+5. Check the backend health endpoint.
+
+The Dockerfile starts the FastAPI application using the configured `PORT` environment variable, with `8080` as the fallback.
+
+**D. Create the initial HR Admin**
+
+Run the existing admin creation script in an environment configured to use the deployed database:
+
+```bash
+uv run python scripts/create_admin.py
+```
+
+This creates the initial HR Admin account in the application database.
+
+---
+
+### 8.3 Cloudflare Workers — Frontend Deployment
+
+The React/Vite frontend is deployed as static assets through Cloudflare Workers.
+
+**A. Prepare the frontend API configuration**
+
+The frontend uses an environment variable to communicate with the backend.
+
+In `frontend/src/services/api.js`:
+
+```javascript
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+```
+
+API requests use the configured base URL:
+
+```javascript
+fetch(`${API_BASE_URL}/api/...`)
+```
+
+This allows the same frontend code to work with the local backend and the hosted backend.
+
+**B. Build the frontend locally**
+
+From the project root:
+
+```bash
+cd frontend
+
+npm install
+
+npm run build
+```
+
+Vite generates the production build inside:
+
+```text
+frontend/dist/
+```
+
+**C. Configure Cloudflare Workers**
+
+1. Sign in to the Cloudflare dashboard.
+2. Open **Workers & Pages**.
+3. Create a new application connected to the GitHub repository.
+4. Select the HRULEX repository.
+5. Select the `main` branch.
+6. Configure the build settings:
+
+| Setting | Value |
+|---|---|
+| Project root directory | `frontend` |
+| Framework preset | Vite |
+| Build command | `npm run build` |
+| Build output directory | `dist` |
+
+**D. Configure the frontend environment variable**
+
+Add the following build-time variable:
+
+```env
+VITE_API_BASE_URL=<YOUR_RENDER_BACKEND_ORIGIN>
+```
+
+This must point to the backend service origin, without a trailing slash.
+
+**E. Deploy**
+
+1. Save the Worker configuration.
+2. Trigger the initial deployment.
+3. Cloudflare installs frontend dependencies.
+4. Vite builds the React application.
+5. Cloudflare deploys the generated static assets.
+6. Verify that the frontend can communicate with the backend.
+
+For subsequent updates, push changes to the connected GitHub branch to trigger the configured build and deployment process.
+
+**F. Configure backend CORS**
+
+Return to the Render service's Environment section and configure:
+
+```env
+CORS_ORIGINS=["<YOUR_CLOUDFLARE_WORKER_ORIGIN>"]
+```
+
+Save the changes and redeploy the backend.
+
+This allows browser requests from the frontend origin.
+
+---
+
+### 8.4 Pinecone — Vector Database Setup
+
+Pinecone stores the embedded HR documents used for semantic retrieval.
+
+1. Create a Pinecone account.
+2. Create a new index named:
+
+```text
+hrulex-kb
+```
+
+3. Configure the index dimension:
+
+```text
+384
+```
+
+4. Generate an API key.
+5. Configure the backend environment:
+
+```env
+PINECONE_API_KEY=your_pinecone_api_key
+PINECONE_INDEX_NAME=hrulex-kb
+PINECONE_NAMESPACE=company-hr-kb-acl-v1
+```
+
+6. Run the sample knowledge-base ingestion script:
+
+```bash
+uv run python ingest_sample_kb.py
+```
+
+The ingestion process creates embeddings using `all-MiniLM-L6-v2` and stores the document vectors in the configured Pinecone namespace.
+
+---
+
+### 8.5 Groq — LLM Inference Setup
+
+Groq provides the language model inference used by the agent workflow.
+
+1. Create a Groq account.
+2. Generate an API key.
+3. Configure the backend:
+
+```env
+GROQ_API_KEY=your_groq_api_key
+GROQ_MODEL=openai/gpt-oss-120b
+```
+
+The backend uses LangChain's `ChatGroq` integration for model inference.
+
+---
+
+### 8.6 Tavily — External Search Setup
+
+Tavily provides external search capabilities for public-information questions.
+
+1. Create a Tavily account.
+2. Generate an API key.
+3. Configure:
+
+```env
+TAVILY_API_KEY=your_tavily_api_key
+```
+
+The key is used by the LangGraph workflow when a question is classified for public-information search.
 
 ---
 
 ## 9. UI Showcase
 
-HRULEX includes a web-based interface designed to make enterprise HR knowledge accessible through a conversational experience.
+The following screenshots will showcase the application running locally.
 
-The interface provides an employee-facing interaction layer for submitting questions and viewing responses.
+### Employee Chat Interface
 
-### Application Overview
+![HRULEX Employee Chat](docs/images/employee-chat.png)
 
-![HRULEX Application UI](docs/images/hrulex-dashboard.png)
+### HR Admin Interface
 
-### HR Knowledge Conversation
+![HRULEX HR Admin](docs/images/hr-admin.png)
 
-![HRULEX Chat Interface](docs/images/hrulex-chat.png)
+### Agent Execution Trace
 
-### Agent Workflow & Decision Path
+![HRULEX Agent Trace](docs/images/agent-trace.png)
 
-![HRULEX Agent Workflow](docs/images/hrulex-workflow.png)
-
-> Replace these image paths with actual screenshots captured from the running application. Additional screenshots can be added to showcase document management, responses and other implemented features.
+*Add the actual screenshots to `docs/images/` using the filenames above.*
 
 ---
 
-## 10. Key Engineering Concepts Demonstrated
+## 10. Project Walkthrough
 
-Through this project, the following concepts are explored and implemented:
+A short walkthrough video will demonstrate the complete application running locally.
 
-- Agentic RAG architecture
-- Stateful AI workflows with LangGraph
-- Conditional routing and decision-making
-- Semantic search and vector retrieval
-- Evidence relevance grading
-- Query rewriting and retrieval retries
-- Conditional external search integration
-- Grounded LLM response generation
-- API development with FastAPI
-- Frontend and backend integration
-- Knowledge ingestion and vector indexing
-- Application logging and observability
+The demonstration covers:
 
----
+1. HR Admin login.
+2. Employee invitation and registration.
+3. Employee login and HR policy questions.
+4. Internal knowledge retrieval and source-backed responses.
+5. Conversation follow-ups and session history.
+6. Agent workflow execution trace.
+7. HR Admin document upload.
 
-## 11. Project Scope & Limitations
-
-HRULEX is a portfolio and learning project built around a fictional company's HR knowledge base.
-
-- NovaRetail and its HR policies are fictional.
-- External web information should not be treated as official company policy.
-- Public regulatory information requires validation by qualified HR personnel.
-- The application is an engineering demonstration, not a production-certified HR compliance system.
-- Authentication, authorization, secrets management and infrastructure hardening must be reviewed before any real organizational deployment.
+**Demo video:** Add the recorded walkthrough to `docs/demo/hrulex-demo.mp4` or replace this section with the YouTube video link.
 
 ---
 
-## Built As An FDE Portfolio Project
+## 11. Testing
 
-HRULEX demonstrates how an enterprise problem can be translated into an AI-powered application by combining retrieval, agent orchestration, API engineering, frontend development and external knowledge integration.
+The backend test suite covers configuration, ingestion, authentication, chat functionality, and document access control.
 
-**The goal is not just to build a chatbot, but to engineer a system that knows when to retrieve, when to search, when to retry, and when the available evidence is insufficient.**
+Run the tests from the project root:
+
+```bash
+uv run pytest -v
+```
+
+---
+
+## 12. Engineering Scope
+
+HRULEX brings together several engineering areas:
+
+- Enterprise problem understanding and solution design.
+- Agentic RAG and stateful workflow orchestration.
+- Semantic retrieval and vector database integration.
+- Role-based and department-based document access.
+- Authentication and session management.
+- REST API development.
+- React frontend and backend integration.
+- Relational database design and migrations.
+- Document ingestion and storage.
+- External API integrations.
+- Docker-based application packaging.
+- Cloud infrastructure configuration and deployment.
+
+---
+
+## Project Context
+
+HRULEX is a portfolio engineering project built around a fictional company's HR knowledge base.
+
+NovaRetail Technologies and its internal HR policies are illustrative. Public regulatory information should be independently verified before being used for organizational decisions.
+
+The project demonstrates an engineering approach to building an enterprise HR assistant—not a certified HR compliance or legal-advice system.
+
+## License
+
+MIT License. See [LICENSE](LICENSE).
