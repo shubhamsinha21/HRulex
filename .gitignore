@@ -65,3 +65,5 @@ Thumbs.db
 # Uploaded documents (ignore contents, retain folder)
 uploads/*
 !uploads/.gitkeep
+
+note.txt
