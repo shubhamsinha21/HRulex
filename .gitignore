@@ -67,3 +67,7 @@ uploads/*
 !uploads/.gitkeep
 
 note.txt
+.env
+.env.*
+!.env.example
+cookies.txt
